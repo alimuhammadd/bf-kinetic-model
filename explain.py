@@ -265,7 +265,7 @@ def ai(T, p, now, best, eta_s, dP_s, angles, err, n):
 
 
 # ------------------------------------------------------------------------------------------------ Validation
-def validation(T, part, hk=None, t2=None, pp=None, stg=None, study=None, study_name="", rep=None):
+def validation(T, part, hk=None, t2=None, pp=None, stg=None, study=None, study_name="", rep=None, m67=None):
     if part == "Ferrous materials" and hk is not None:
         rm = hk["rms"]
         read = [T("Four panels, one per temperature (700–1000 °C). Solid lines: one particle in this model; dashed: "
@@ -279,14 +279,48 @@ def validation(T, part, hk=None, t2=None, pp=None, stg=None, study=None, study_n
                "The furnace model uses these rates in every cell. If one particle is wrong, the furnace is wrong too.")]
         return _wrap(T, read, say, qa)
     if part == "Muchi 1967":
-        read = [T("Grey: the original Fig. 6 (furnace A) and Fig. 7 (furnace D) of Muchi (1967). Colour: this model, "
-                  "stage 1967, same input data, drawn on the same axes. Each curve has its own scale.")]
-        say = [T("Compare the shapes first: where gas and solid temperature meet, where f<sub>s</sub> rises, where "
-                 "CO peaks. Then the levels: differences come from inputs the paper does not give and had to be "
-                 "assumed.")]
-        qa = [("What do Figs. 6 and 7 show?",
-               "The profiles from the stock line to the tuyeres of furnaces A and D: gas and solid temperature, "
-               "reduction, gas composition and pressure, all computed by Muchi with the same model.")]
+        lines = [T("<b>T, t</b> (row 1 of scales, K): gas and solid temperature. Apart at the top, together in the middle "
+                   "(thermal reserve zone), rising steeply below about 18 m."),
+                 T("<b>f<sub>s</sub></b> (row 3, 0–1): share of the ore oxygen removed. Slow in the upper shaft, fast in "
+                   "the hot lower part."),
+                 T("<b>f<sub>l</sub></b> (row 3, 0–1): share of the limestone decomposed. Zero, then a jump to 1 within a "
+                   "few metres."),
+                 T("<b>x, y</b> (row 5): CO and CO<sub>2</sub> in the gas. CO<sub>2</sub> is nearly zero low in the furnace "
+                   "(it reacts with coke) and grows toward the top as CO reduces the ore."),
+                 T("<b>w</b> (row 4): H<sub>2</sub> in the gas, from blast moisture and oil."),
+                 T("<b>p</b> (row 3, right): gas pressure, highest at the tuyeres; the drop is the resistance of the bed."),
+                 T("<b>ρ<sub>b</sub></b> (row 2): bulk density of the burden, lower as oxygen, CO<sub>2</sub> and carbon "
+                   "leave it."),
+                 T("<b>ρ</b> (scale on top): gas density at standard state, set by the composition (more CO<sub>2</sub> = "
+                   "heavier)."),
+                 T("<b>F</b> (row 6): gas flow, growing upward because solution loss and limestone add gas.")]
+        read = [T("The figure is eleven graphs drawn on top of each other. All share the depth z (stock line 0 m at the top, "
+                  "tuyeres at the bottom), but <b>each line has its own horizontal scale</b> in the rows under the figure."),
+                T("Follow one line from top to bottom: moving right means the value grows. Grey: the original Fig. 6 "
+                  "(furnace A) and Fig. 7 (furnace D) of Muchi (1967). Colour: this model, stage 1967, same input data."),
+                T("What each line means:") + "<ul>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"]
+        say = []
+        for fu, (r, ref) in (m67 or {}).items():
+            tg = r.top_gas()
+            say.append(T("Furnace {f}: top gas {a} K in the model, {b} K computed by Muchi ({o} K measured at the "
+                         "plant). Top gas CO {c} / CO<sub>2</sub> {d} in the model, {c2} / {d2} by Muchi. f<sub>s</sub> "
+                         "at the tuyeres {s}.", f=fu, a=f"{tg['T']:.0f}", b=f"{ref['T0_calc']:.0f}",
+                         o=f"{ref['T0_obs']:.0f}", c=f"{tg['CO']:.3f}", d=f"{tg['CO2']:.3f}",
+                         c2=f"{ref['CO'][0]:.3f}", d2=f"{ref['CO2'][0]:.3f}", s=f"{r.fs[-1]:.3f}"))
+        if not say:
+            say = [T("Press the button above to draw the comparison; this panel then gives the top-gas numbers of the "
+                     "model next to Muchi's.")]
+        else:
+            say.append(T("Compare the shapes first: where T and t meet, where f<sub>s</sub> rises, where f<sub>l</sub> "
+                         "jumps, where CO<sub>2</sub> reaches zero. Then the levels: differences come from inputs the "
+                         "paper does not give and had to be assumed."))
+        qa = [("Why compare with Muchi's calculated curves and not with the plant?",
+               "Fig. 6 and 7 are Muchi's own calculation. Same equations and same data should give the same curves, so "
+               "this checks that the model was rebuilt correctly. Even Muchi's model gives a top gas well above the "
+               "measured one."),
+              ("How did you get numbers close to the paper?",
+               "No curve was fitted. The equations of Muchi (1967) were solved with the data of his tables; the profiles "
+               "and the top gas come out of the equations.")]
         return _wrap(T, read, say, qa)
     if part == "Yagi & Muchi 1970a" and t2 and pp:
         a, b = t2["Eq. (12)"], pp["Eq. (12)"]

@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
+from bfkin import muchi_cases as MC
 from bfkin import kinetic1d as K, kinetic2d as K2, stages as S, surrogate as SG
 from bfkin import paper_data as PD, balances as BAL, burden as BU
 import anim as AN
@@ -956,7 +957,9 @@ elif page == "Validation":
         t2=repro("y70a_T2"), pp=PD.TABLE2_1970A, stg=repro("stages"),
         study=s if part == "Yagi & Muchi 1970b" else None,
         study_name=T(names[key]) if part == "Yagi & Muchi 1970b" else "",
-        rep={k: repro(k) for k in ("Tb", "xO2", "wall")}), "xpl5")
+        rep={k: repro(k) for k in ("Tb", "xO2", "wall")},
+        m67=({fu: (run_muchi_1967(fu), MC.REF_A if fu == "A" else MC.REF_D) for fu in "AD"}
+             if part == "Muchi 1967" and st.session_state.get("muchi") else None)), "xpl5")
 
 # ================================================================================================ Balances
 elif page == "Balances":
