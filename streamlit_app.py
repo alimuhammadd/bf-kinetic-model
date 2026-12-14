@@ -25,7 +25,9 @@ from bfkin import kinetic1d as K, kinetic2d as K2, stages as S, surrogate as SG
 from bfkin import paper_data as PD, balances as BAL, burden as BU
 import anim as AN
 import anim3d as A3
+import importlib
 import explain as EX
+EX = importlib.reload(EX)   # a running server picks up a changed explain.py without a restart
 import castui as U
 from castui import C, at, read, tick
 from app_text import ZH
