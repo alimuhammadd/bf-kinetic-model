@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BF kinetic model — 1D and 2D</title>
+<meta name="claude:search" content="Web version of a kinetic blast furnace model rebuilt from Muchi (1967) and Yagi and Muchi (1970a, 1970b), extended to two dimensions with layer-resolved ore and coke layers and vector Ergun gas flow, plus a Gaussian-process AI surrogate. Visitors switch burden distribution and blast conditions and see the furnace section, cohesive zone, gas streamlines, instant AI predictions, 1D versus 2D profiles, validation, equations and data. Engineering datasheet look with blue title strip.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mut:light-dark(#555c6e,#9aa3b8);--line:light-dark(#d9deea,#252b40);--zone:light-dark(#eef2ff,#121833);--co:#1240e0;--co2:light-dark(#1240e0,#7b97ff);--pa:light-dark(#d4452a,#ff7a5c);--gr:light-dark(#1f8a5b,#4fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,"Segoe UI",system-ui,sans-serif;font-weight:600;line-height:1.15;margin:0}
+.band{padding:clamp(20px,3vw,36px) max(4vw,16px)}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+button,select,input{font:inherit}
+.strip{background:var(--co);color:#fff;padding:22px max(4vw,16px) 18px}
+.strip h1{font-size:clamp(25px,3.6vw,38px);text-wrap:balance}
+.strip p{margin:6px 0 0;opacity:.92;max-width:78ch}
+.stamps{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.stamp{border:1px solid rgba(255,255,255,.6);padding:5px 11px;border-radius:6px;font-size:14px}
+.stamp b{font-weight:600;margin-right:6px}
+.tabs{display:flex;gap:2px;padding:0 max(4vw,16px);border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;padding:14px 13px 11px;color:var(--mut);cursor:pointer;min-height:44px;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--co2);border-color:var(--co2)}
+.tabs button:focus-visible{outline:2px solid var(--co2)}
+.grid{display:grid;grid-template-columns:270px minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.ctl{display:flex;flex-direction:column;gap:14px;background:var(--zone);padding:16px;border-radius:8px}
+.ctl label,.lab{font-size:14px;color:var(--mut);display:block;margin-bottom:4px}
+.ctl select{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:44px;font-size:16px}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{flex:1;border:0;background:var(--bg);color:var(--ink);padding:9px 0;cursor:pointer;min-height:44px;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--co);color:#fff}
+.chk{display:flex;flex-direction:column;gap:6px;font-size:15px}.chk label{color:var(--ink);margin:0}
+.big{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:clamp(22px,3vw,30px);font-weight:600;color:var(--co2)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.kv div{border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+.kv span{display:block;font-size:13px;color:var(--mut)}
+.kv b{font-size:21px;font-weight:600}
+.note{font-size:13px;color:var(--mut);margin:8px 0 0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:500}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+code{font-size:13px;background:var(--zone);padding:1px 5px;border-radius:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.two.wide{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+@media(max-width:820px){.two.wide{grid-template-columns:1fr}}
+#rt{font-size:13px}#rt td,#rt th{white-space:nowrap;padding:6px 6px}
+@media(max-width:820px){.two{grid-template-columns:1fr}}
+.btn{display:inline-block;padding:10px 14px;border:1px solid var(--co2);color:var(--co2);background:var(--bg);border-radius:6px;cursor:pointer;min-height:44px;margin:0 8px 8px 0}
+.wrap{overflow-x:auto}
+section[hidden]{display:none}
+#fc{display:block;width:100%;touch-action:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header class="strip"><h1>BF kinetic model — 1D and 2D</h1>
+<p>Kinetic model of the iron blast furnace rebuilt from three papers, extended to an axisymmetric two-dimensional (r–z) furnace. Furnace A of Muchi (1967), stage 1970b, with the gas flow resolved layer by layer and an AI surrogate for instant results. All model results are stored runs of the Python program <code style="background:rgba(255,255,255,.18);color:#fff">bfkin</code>.</p>
+<div class="stamps"><span class="stamp"><b>1967</b>Muchi — basic model</span><span class="stamp"><b>1970a</b>Yagi &amp; Muchi — improved model</span><span class="stamp"><b>1970b</b>Yagi &amp; Muchi — productivity</span><span class="stamp"><b>2D</b>Kuwabara &amp; Muchi 1977 · Yagi 1982</span></div></header>
+<nav class="tabs" role="tablist">
+<button role="tab" data-t="f2" aria-selected="true">2D furnace</button>
+<button role="tab" data-t="lay" aria-selected="false">Layer-resolved gas flow</button>
+<button role="tab" data-t="ai" aria-selected="false">AI surrogate</button>
+<button role="tab" data-t="cmp" aria-selected="false">1D vs 2D</button>
+<button role="tab" data-t="par" aria-selected="false">Parameter study</button>
+<button role="tab" data-t="rep" aria-selected="false">Validation (1970b)</button>
+<button role="tab" data-t="prof" aria-selected="false">1D profiles</button>
+<button role="tab" data-t="eq" aria-selected="false">Equations</button>
+<button role="tab" data-t="dat" aria-selected="false">Data</button></nav>
+
+<section class="band" id="f2"><div class="grid"><div class="ctl">
+<div><label for="bd">Burden distribution</label><select id="bd"></select><p class="note" id="bdn"></p></div>
+<div><span class="lab">Blast temperature</span><div class="seg" id="tb"></div></div>
+<div><label for="fv">Colour by</label><select id="fv"><option value="T">Gas temperature</option><option value="t">Solid temperature</option><option value="fs">Reduction degree of the ore</option><option value="co">Gas utilisation η<sub>CO</sub> (local)</option></select></div>
+<div><span class="lab">Overlays</span><div class="chk"><label><input type="checkbox" id="oc" checked> Cohesive zone (1200–1400 °C)</label><label><input type="checkbox" id="oi" checked> Isotherms (solid)</label><label><input type="checkbox" id="og" checked> Gas flow arrows</label><label><input type="checkbox" id="orr"> Ring boundaries</label></div></div>
+<div><span class="lab">At the pointer</span><div class="big" id="fr">–</div><p class="note" id="fz">Move over the furnace.</p></div>
+</div>
+<div><div class="kv" id="kpi"></div>
+<div class="two wide"><div><h2 style="font-size:20px;margin-bottom:6px">Furnace section: <span id="fh"></span></h2><canvas id="fc" height="600" aria-label="Furnace section"></canvas><div id="cbar" class="legend" style="align-items:center"></div></div>
+<div><h3 style="font-size:17px;margin:0 0 6px">Top gas across the radius</h3><div class="fig" id="ft" style="min-height:250px"><svg></svg></div>
+<div class="legend"><span><i style="background:var(--pa)"></i>top gas temperature (°C)</span><span><i style="background:var(--co2)"></i>η<sub>CO</sub></span><span><i style="background:var(--mut)"></i>1D model (dashed)</span></div>
+<h3 style="font-size:17px;margin:18px 0 6px">Rings</h3><div class="wrap"><table id="rt"></table></div>
+<p class="note">Rings of equal area that follow the wall (r/R kept down the furnace). Coke fraction from the V-shaped layers of Kuwabara &amp; Muchi (1977); voidage from Yagi (1982) Eqs. 21–22, scaled to the 1D bed voidage.</p></div></div></div></div></section>
+
+
+<section class="band" id="lay" hidden><div class="grid"><div class="ctl">
+<div><label for="lbd">Burden distribution</label><select id="lbd"></select></div>
+<div><label for="lv">Show</label><select id="lv"><option value="lay">Ore and coke layers</option><option value="u">Gas velocity</option><option value="p">Gas pressure</option><option value="T">Gas temperature</option></select></div>
+<div><span class="lab">Overlay</span><div class="chk"><label><input type="checkbox" id="ls" checked> Gas streamlines</label></div></div>
+<div><span class="lab">At the pointer</span><div class="big" id="lr">–</div><p class="note" id="lz">Move over the furnace.</p></div>
+<p class="note">Fine grid 0.10 m × 0.05 m (shown at 0.10 m). Every cell is ore or coke; the gas flow is the vector Ergun equation through the individual layers (Yagi 1982), coupled with the kinetics of the rings. Blast temperature 1093 °C.</p></div>
+<div><div class="kv" id="lkpi"></div><h2 style="font-size:20px;margin-bottom:6px">Layer-resolved gas flow: <span id="lh"></span></h2><canvas id="lc" height="620" aria-label="Layer-resolved furnace section" style="display:block;width:100%;max-width:640px"></canvas><div id="lbar" class="legend" style="align-items:center;max-width:640px"></div></div></div></section>
+
+<section class="band" id="ai" hidden><div class="grid"><div class="ctl">
+<div id="asl"></div>
+<div><label for="af">Colour by</label><select id="af"><option value="T">Gas temperature</option><option value="t">Solid temperature</option><option value="fs">Reduction degree of the ore</option><option value="co">Gas utilisation η<sub>CO</sub> (local)</option></select></div>
+<p class="note" id="anote"></p></div>
+<div><div class="kv" id="akpi"></div>
+<div class="two wide"><div><h2 style="font-size:20px;margin-bottom:6px">AI prediction: <span id="ah"></span></h2><canvas id="ac" height="600" aria-label="AI-predicted furnace section" style="display:block;width:100%"></canvas><div id="abar" class="legend" style="align-items:center"></div></div>
+<div><h3 style="font-size:17px;margin:0 0 6px">Top gas and cohesive zone across the radius</h3><div class="fig" id="at" style="min-height:250px"><svg></svg></div>
+<div class="legend"><span><i style="background:var(--pa)"></i>top gas temperature (°C)</span><span><i style="background:var(--co2)"></i>top of cohesive zone (m, right axis)</span></div>
+<h3 style="font-size:17px;margin:18px 0 6px">How good is the surrogate?</h3><div class="wrap"><table id="aerr"></table></div><p class="note" id="aerrn"></p></div></div></div></div></section>
+
+<section class="band" id="cmp" hidden><div class="grid"><div class="ctl">
+<div><label for="cq">Quantity</label><select id="cq"><option value="T">Gas temperature</option><option value="t">Solid temperature</option><option value="fs">Reduction degree</option></select></div>
+<p class="note">Same case as the 2D furnace tab (burden distribution and blast temperature chosen there). The 1D model is the furnace-average solution of the three papers; the 2D model resolves centre and wall.</p></div>
+<div><h2 style="font-size:20px;margin-bottom:6px" id="ch"></h2><div class="fig" id="cf" style="min-height:430px"><svg></svg></div><div class="legend" id="cl"></div></div></div></section>
+
+<section class="band" id="par" hidden>
+<div class="two"><div><h2 style="font-size:20px;margin-bottom:6px">Top gas temperature across the radius</h2><p class="note" style="margin:0 0 6px">Blast temperature <span id="pt"></span>; one line per burden distribution.</p><div class="fig" id="pa" style="min-height:300px"><svg></svg></div><div class="legend" id="pal"></div></div>
+<div><h2 style="font-size:20px;margin-bottom:6px">Top of the cohesive zone across the radius</h2><p class="note" style="margin:0 0 6px">Depth where the solid reaches 1200 °C; higher in the furnace = smaller depth.</p><div class="fig" id="pb" style="min-height:300px"><svg></svg></div><div class="legend" id="pbl"></div></div></div>
+<h2 style="font-size:20px;margin:24px 0 8px">All stored 2D runs</h2><div class="wrap"><table id="pt2"></table></div>
+<p class="note">Production rate and charge are those of the standard operation (not re-solved for productivity in 2D). Gas temperature at the tuyere level from the flame temperature (Muchi Eq. 92), so the blast temperature acts through the raceway.</p></section>
+
+<section class="band" id="rep" hidden><div class="grid"><div class="ctl">
+<div><label for="ss">Study (Yagi &amp; Muchi 1970b)</label><select id="ss"></select></div>
+<div><span class="lab">Quantity</span><div class="seg" id="sq"><button aria-pressed="true" data-q="W">Production W<sub>p</sub></button><button aria-pressed="false" data-q="C">Carbon C<sub>r</sub></button></div></div>
+<p class="note" id="sc"></p></div>
+<div><h2 style="font-size:20px;margin-bottom:8px" id="sh"></h2><div class="fig" id="rf"><svg></svg></div>
+<div class="legend"><span><i style="background:var(--co2)"></i>this model (1D, productivity mode)</span><span><i style="background:var(--pa)"></i>paper (read from the figure)</span></div></div></div></section>
+
+<section class="band" id="prof" hidden><div class="grid"><div class="ctl">
+<div><label for="cv">Show</label><select id="cv"><option value="temp">Gas and solid temperature</option><option value="red">Reduction and limestone</option><option value="gas">Gas composition</option><option value="p">Gas pressure</option></select></div>
+<p class="note">Furnace D, stage 1967 (Muchi 1967), stored 1D run (261-point grid, shown at 131 points).</p></div>
+<div><div class="kv"><div><span>Coke rate (carbon balance)</span><b>547 kg/t</b></div><div><span>Plant coke rate</span><b>558 kg/t</b></div><div><span>Top gas temperature</span><b id="kT"></b></div><div><span>Reduction at tuyeres</span><b id="kF"></b></div></div>
+<div class="fig" id="pf"><svg></svg></div><div class="legend" id="pl"></div></div></div></section>
+
+<section class="band" id="eq" hidden><h2 style="font-size:22px;margin-bottom:10px">Equations used and where they are computed</h2>
+<div class="wrap"><table id="et"></table></div>
+<p class="note">Functions are in the Python package <code>bfkin</code> (files <code>kinetic1d.py</code>, <code>kinetic2d.py</code>, <code>stages.py</code>). Values not printed in the papers are listed as assumptions in <code>DATA_SOURCES.md</code>.</p></section>
+
+<section class="band" id="dat" hidden><div style="max-width:80ch"><h2 style="font-size:22px;margin-bottom:10px">Download the data</h2>
+<p>CSV tables of the stored model results, for checking or plotting in Excel or Python. Each button shows the table below, copies it to the clipboard and, when the page is opened as a file, also downloads it.</p>
+<button class="btn" id="d1">2D fields of the selected case (CSV)</button><button class="btn" id="d2">Summary of all 2D runs (CSV)</button><button class="btn" id="d3">1D vs 2D profiles of the selected case (CSV)</button><button class="btn" id="d4">Reproduction of Yagi &amp; Muchi 1970b (CSV)</button>
+<p class="note" id="dn"></p><div id="csvw" hidden><label class="lab" for="csv">CSV text (select all and copy into Excel or a .csv file)</label><textarea id="csv" readonly style="width:100%;height:220px;font:13px/1.4 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:8px"></textarea></div></div></section>
+
+<script>{
+const RUNS=__RUNS__;
+const D=__D__;
+const $=s=>document.querySelector(s),css=v=>{const e=document.createElement('span');e.style.color=`var(${v})`;document.body.appendChild(e);const c=getComputedStyle(e).color;e.remove();return c};
+const BURD={kuwabara:['Layered, coke-rich centre (25° / 28°)','Apparent angles of repose coke 25°, ore 28° (Kuwabara & Muchi 1977).'],central:['Stronger central coke (25° / 32°)','Ore angle 32°: thicker coke layers at the centre.'],uniform:['Uniform (same ore/coke in every ring)','No radial burden distribution; check against the 1D model.'],peripheral:['Peripheral coke (28° / 25°)','Coke angle larger than ore: coke-rich wall.']};
+const TBS=[1266,1366,1466];let bk='kuwabara',tb=1366;
+const key=()=>bk+'_'+tb,run=()=>RUNS[key()];
+if(!RUNS[key()]){const k0=Object.keys(RUNS)[0].split('_');bk=k0[0];tb=+k0[1]}
+$('#bd').innerHTML=Object.keys(BURD).map(k=>`<option value="${k}"${k===bk?' selected':''}>${BURD[k][0]}</option>`).join('');
+$('#tb').innerHTML=TBS.map(t=>`<button data-t="${t}" aria-pressed="${t===tb}">${t-273} °C</button>`).join('');
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('section.band').forEach(s=>s.hidden=s.id!==b.dataset.t);drawAll()});
+function axes(W,H,m,xr,yr,xl,yl,nx,ny){const sx=x=>m.l+(x-xr[0])/(xr[1]-xr[0])*(W-m.l-m.r),sy=y=>H-m.b-(y-yr[0])/(yr[1]-yr[0])*(H-m.t-m.b);let g='';const small=W<520;
+for(let i=0;i<=ny;i++){const v=yr[0]+(yr[1]-yr[0])*i/ny,y=sy(v);g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${m.l-6}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${fmt(v,yr[1]-yr[0])}</text>`}
+for(let i=0;i<=nx;i+=small?2:1){const v=xr[0]+(xr[1]-xr[0])*i/nx,x=sx(v);g+=`<text x="${x}" y="${H-m.b+16}" text-anchor="middle" font-size="12" fill="var(--mut)">${fmt(v,xr[1]-xr[0])}</text>`}
+g+=`<text x="${(m.l+W-m.r)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="var(--mut)">${xl}</text><text transform="translate(13 ${(m.t+H-m.b)/2}) rotate(-90)" text-anchor="middle" font-size="13" fill="var(--mut)">${yl}</text>`;return{sx,sy,g}}
+const fmt=(v,r)=>r>=50?Math.round(v):r>=5?+v.toFixed(1):r>=0.5?+v.toFixed(2):+v.toFixed(3);
+const path=(xs,ys,sx,sy)=>xs.map((x,i)=>(i?'L':'M')+sx(x).toFixed(1)+' '+sy(ys[i]).toFixed(1)).join('');
+
+/* ---------- 2D furnace ---------- */
+const ramps={T:[[0,'#000004'],[.15,'#2a0b57'],[.32,'#6b176e'],[.5,'#b32c5f'],[.68,'#e8563a'],[.84,'#f9a51c'],[1,'#fcfdbf']],fs:[[0,'#7a2f1e'],[.35,'#c27a45'],[.7,'#9fb0c4'],[1,'#33465f']],co:[[0,'#f3f6ff'],[.5,'#7d9cf3'],[1,'#0b2a9e']]};
+ramps.t=ramps.T;ramps.vir=[[0,'#440154'],[.25,'#3b528b'],[.5,'#21918c'],[.75,'#5ec962'],[1,'#fde725']];ramps.civ=[[0,'#00224e'],[.5,'#7c7b78'],[1,'#fee838']];
+function rgb(r,u){u=Math.max(0,Math.min(1,u));for(let i=1;i<r.length;i++)if(u<=r[i][0]){const[a,ca]=r[i-1],[b,cb]=r[i],f=(u-a)/(b-a),h=c=>[1,3,5].map(j=>parseInt(c.slice(j,j+2),16)),A=h(ca),B=h(cb);return A.map((v,j)=>Math.round(v+(B[j]-v)*f))}return[252,253,191]}
+const RANGE={T:[100,2200,'°C'],t:[100,2200,'°C'],fs:[0,1,''],co:[0,0.62,'']};
+const LAB={T:'gas temperature',t:'solid temperature',fs:'reduction degree',co:'local gas utilisation η_CO'};
+function xmid(r){const e=r.xe;return e.slice(0,-1).map((a,j)=>Math.sqrt((a*a+e[j+1]*e[j+1])/2))}
+function sample(r,k,x,zz){const F=r[k],xm=xmid(r),nr=xm.length,z=r.z,nz=z.length;let p=zz/z[nz-1]*(nz-1);p=Math.max(0,Math.min(nz-1.0001,p));const i=Math.floor(p),w=p-i;
+const at=j=>F[j][i]*(1-w)+F[j][i+1]*w;if(x<=xm[0])return at(0);if(x>=xm[nr-1])return at(nr-1);let j=0;while(xm[j+1]<x)j++;const f=(x-xm[j])/(xm[j+1]-xm[j]);return at(j)*(1-f)+at(j+1)*f}
+function Rat(r,zz){const z=r.z,nz=z.length;let p=zz/z[nz-1]*(nz-1);p=Math.max(0,Math.min(nz-1.0001,p));const i=Math.floor(p),w=p-i;return r.R[i]*(1-w)+r.R[i+1]*w}
+const GEOS={};
+function drawSection(sel,r,k,o,info){const cv=$(sel);const W=cv.clientWidth;if(!W)return;const H=Math.min(640,Math.max(420,W*1.15));cv.style.height=H+'px';const dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+const ink=css('--ink'),mut=css('--mut');const z=r.z,nz=z.length,zmax=z[nz-1],Rm=Math.max(...r.R);const top=14,bot=H-14,left=46,sc=Math.min((bot-top)/zmax,(W-left-60)/(2*Rm)),cx=left+(W-left-60)/2+8,sy=v=>top+v*sc;GEOS[sel]={cx,sc,top,r,k};
+const[lo,hi]=RANGE[k];const img=g.createImageData(Math.round(W*dpr),Math.round(H*dpr));const d=img.data,IW=img.width;
+for(let py=0;py<img.height;py++){const zz=(py/dpr-top)/sc;if(zz<0||zz>zmax)continue;const R=Rat(r,zz);for(let px=0;px<IW;px++){const rr=Math.abs(px/dpr-cx)/sc;if(rr>R)continue;const c=rgb(ramps[k],(sample(r,k,rr/R,zz)-lo)/(hi-lo)),o=(py*IW+px)*4;d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=255}}
+g.putImageData(img,0,0);g.setTransform(dpr,0,0,dpr,0,0);
+const X=(s,x,zz)=>cx+s*x*Rat(r,zz)*sc;
+if(o.rr){g.strokeStyle='rgba(255,255,255,.35)';g.lineWidth=1;r.xe.slice(1,-1).forEach(x=>{for(const s of[-1,1]){g.beginPath();z.forEach((zz,i)=>{const px=X(s,x,zz),py=sy(zz);i?g.lineTo(px,py):g.moveTo(px,py)});g.stroke()}})}
+const iso=lv=>{const pts=[];for(let q=0;q<=48;q++){const x=q/48;let prev=sample(r,'t',x,0),zz=null;for(let s=1;s<=400;s++){const zs=zmax*s/400,v=sample(r,'t',x,zs);if((prev-lv)*(v-lv)<=0&&prev!==v){zz=zmax*(s-1)/400+(lv-prev)/(v-prev)*zmax/400;break}prev=v}if(zz!==null)pts.push([x,zz])}return pts};
+if(o.cz){const a=iso(1200),b=iso(1400);if(a.length>1){for(const s of[-1,1]){g.beginPath();a.forEach((p,i)=>{const px=X(s,p[0],p[1]),py=sy(p[1]);i?g.lineTo(px,py):g.moveTo(px,py)});const bb=b.length>1?b.slice().reverse():[];if(bb.length)bb.forEach(p=>g.lineTo(X(s,p[0],p[1]),sy(p[1])));else{const e=a[a.length-1];g.lineTo(X(s,1,zmax),sy(zmax));g.lineTo(X(s,0,zmax),sy(zmax))}g.closePath();g.fillStyle='rgba(255,255,255,.22)';g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([]);g.stroke()}
+const e=a[a.length-1];g.fillStyle=ink;g.font='12px system-ui,sans-serif';g.textAlign='left';g.fillText('cohesive zone',X(1,1,e[1])+6,sy(e[1])-2)}}
+if(o.iso){[[800,'800 °C'],[1000,'1000 °C']].forEach(([lv,t])=>{const p=iso(lv);if(p.length<2)return;g.setLineDash([5,4]);g.strokeStyle='rgba(255,255,255,.9)';g.lineWidth=1.3;for(const s of[-1,1]){g.beginPath();p.forEach((q,i)=>{const px=X(s,q[0],q[1]),py=sy(q[1]);i?g.lineTo(px,py):g.moveTo(px,py)});g.stroke()}g.setLineDash([]);const e=p[p.length-1];g.fillStyle=ink;g.font='12px system-ui,sans-serif';g.fillText(t,X(1,1,e[1])+6,sy(e[1])+4)})}
+if(o.gas&&r.Gz){const xm=xmid(r),nr=xm.length;let mx=0;for(let j=0;j<nr;j++)for(let i=0;i<nz;i++)mx=Math.max(mx,Math.abs(r.Gz[j][i]));
+for(let i=3;i<nz-2;i+=6)for(let j=0;j<nr;j++){const vz=r.Gz[j][i],vr=0.5*((j>0?r.Gr[j-1][i]:0)+(j<nr-1?r.Gr[j][i]:0));const m=Math.hypot(vz,vr);if(m<=0)continue;const L=8+16*Math.sqrt(m/mx);
+for(const s of[-1,1]){const x0=X(s,xm[j],z[i]),y0=sy(z[i]),ux=s*vr/m,uy=-vz/m,x1=x0+ux*L,y1=y0+uy*L;g.strokeStyle='rgba(255,255,255,.95)';g.lineWidth=1.4;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();const a=Math.atan2(uy,ux);g.beginPath();g.moveTo(x1,y1);g.lineTo(x1-5*Math.cos(a-0.45),y1-5*Math.sin(a-0.45));g.lineTo(x1-5*Math.cos(a+0.45),y1-5*Math.sin(a+0.45));g.closePath();g.fillStyle='#fff';g.fill()}}}
+g.strokeStyle=ink;g.lineWidth=3;for(const s of[-1,1]){g.beginPath();z.forEach((zz,i)=>{const px=cx+s*r.R[i]*sc,py=sy(zz);i?g.lineTo(px,py):g.moveTo(px,py)});g.stroke()}
+g.lineWidth=1;g.setLineDash([4,4]);g.strokeStyle=mut;g.beginPath();g.moveTo(cx,top);g.lineTo(cx,sy(zmax));g.stroke();g.setLineDash([]);
+g.fillStyle='#E24B4A';for(const s of[-1,1])g.fillRect(cx+s*(r.R[nz-1]*sc)+(s>0?2:-14),sy(zmax)-8,12,8);
+g.fillStyle=mut;g.font='12px system-ui,sans-serif';g.textAlign='right';for(let v=0;v<=zmax;v+=5)g.fillText(v+' m',left-6,sy(v)+4);g.textAlign='left';g.fillText('stock line',cx+r.R[0]*sc+6,top+4);g.fillText('tuyere',cx+r.R[nz-1]*sc+16,sy(zmax)-1);
+$(info.h).textContent=LAB[k];const u=RANGE[k][2];$(info.bar).innerHTML=`<span>${lo}${u?' '+u:''}</span><span style="flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,${[0,.2,.4,.6,.8,1].map(v=>'rgb('+rgb(ramps[k],v)+')').join(',')})"></span><span>${hi}${u?' '+u:''}</span>`}
+function draw2D(){drawSection('#fc',run(),$('#fv').value,{cz:$('#oc').checked,iso:$('#oi').checked,gas:$('#og').checked,rr:$('#orr').checked},{h:'#fh',bar:'#cbar'})}
+$('#fc').addEventListener('pointermove',e=>{const G=GEOS['#fc'];if(!G)return;const b=e.target.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,{cx,sc,top,r,k}=G,zz=(y-top)/sc,zmax=r.z[r.z.length-1];if(zz<0||zz>zmax){return}const R=Rat(r,zz),xi=Math.abs(x-cx)/sc/R;if(xi>1)return;const v=sample(r,k,xi,zz);
+$('#fr').textContent=k==='T'||k==='t'?Math.round(v)+' °C':v.toFixed(3);$('#fz').textContent=`${zz.toFixed(1)} m below the stock line, r/R = ${xi.toFixed(2)}. Gas ${Math.round(sample(r,'T',xi,zz))} °C, solid ${Math.round(sample(r,'t',xi,zz))} °C, reduction ${sample(r,'fs',xi,zz).toFixed(2)}.`});
+function kpis(){const r=run(),cz=r.cz,nr=cz.length,kp=x=>x.toFixed(1);
+const items=[['Top gas temperature',Math.round(r.Ttop_mix)+' °C',`1D: ${Math.round(r.Ttop1d)} °C`],['Top gas η<sub>CO</sub>',r.eta.toFixed(3),`1D: ${r.eta1d.toFixed(3)}`],['Cohesive zone top, centre',isNaN(cz[0][0])?'–':kp(cz[0][0])+' m','below stock line'],['Cohesive zone top, wall',isNaN(cz[nr-1][0])?'–':kp(cz[nr-1][0])+' m','below stock line'],['Pressure drop',(r.dP*9.80665/1000).toFixed(0)+' kPa','tuyere level – top']];
+$('#kpi').innerHTML=items.map(([a,b,c])=>`<div><span>${a}</span><b>${b}</b><span>${c}</span></div>`).join('')}
+function drawTop(){const s=$('#ft svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const r=run(),xm=xmid(r);const a=axes(W,H,{l:46,r:46,t:12,b:40},[0,1],[0,600],'r/R (centre → wall)','°C',5,6);let g=a.g;const sy2=v=>H-40-(v-0.3)/(0.32)*(H-52);
+for(let i=0;i<=4;i++){const v=0.3+0.08*i;g+=`<text x="${W-40}" y="${sy2(v)+4}" font-size="12" fill="var(--co2)">${v.toFixed(2)}</text>`}
+g+=`<line x1="46" x2="${W-46}" y1="${a.sy(r.Ttop1d)}" y2="${a.sy(r.Ttop1d)}" stroke="var(--pa)" stroke-dasharray="5 4" opacity=".7"/><line x1="46" x2="${W-46}" y1="${sy2(r.eta1d)}" y2="${sy2(r.eta1d)}" stroke="var(--co2)" stroke-dasharray="5 4" opacity=".7"/>`;
+g+=`<path d="${path(xm,r.Ttop,a.sx,a.sy)}" stroke="var(--pa)" stroke-width="2.4" fill="none"/>`+xm.map((x,i)=>`<circle cx="${a.sx(x)}" cy="${a.sy(r.Ttop[i])}" r="4" fill="var(--pa)"/>`).join('');
+g+=`<path d="${path(xm,r.eta_ring,a.sx,sy2)}" stroke="var(--co2)" stroke-width="2.4" fill="none"/>`+xm.map((x,i)=>`<rect x="${a.sx(x)-4}" y="${sy2(r.eta_ring[i])-4}" width="8" height="8" fill="var(--co2)"/>`).join('');s.innerHTML=g}
+function ringTable(){const r=run(),e=r.xe;$('#rt').innerHTML='<tr><th>Ring</th><th>r/R</th><th class="n">Coke frac.</th><th class="n">d<sub>p</sub> mm</th><th class="n">ε</th><th class="n">Gas at top</th><th class="n">Cohesive zone, m</th></tr>'+r.Xc.map((x,j)=>`<tr><td>${j+1}${j===0?' centre':j===r.Xc.length-1?' wall':''}</td><td>${e[j].toFixed(2)}–${e[j+1].toFixed(2)}</td><td class="n">${x.toFixed(3)}</td><td class="n">${r.dp[j].toFixed(1)}</td><td class="n">${r.eps[j].toFixed(3)}</td><td class="n">${(r.share_top[j]*100).toFixed(1)} %</td><td class="n">${isNaN(r.cz[j][0])?'–':r.cz[j][0].toFixed(1)+'–'+(isNaN(r.cz[j][1])?'…':r.cz[j][1].toFixed(1))}</td></tr>`).join('')}
+$('#bd').onchange=()=>{bk=$('#bd').value;$('#bdn').textContent=BURD[bk][1];drawAll()};$('#bdn').textContent=BURD[bk][1];
+document.querySelectorAll('#tb button').forEach(b=>b.onclick=()=>{tb=+b.dataset.t;document.querySelectorAll('#tb button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawAll()});
+['#fv','#oc','#oi','#og','#orr'].forEach(s=>$(s).onchange=draw2D);
+
+
+/* ---------- layer-resolved gas flow ---------- */
+const FINE=__FINE__;
+const b64=(str,T)=>{const bin=atob(str),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new T(u.buffer)};
+const FD={};function fine(b){if(!FINE[b])return null;if(!FD[b]){const f=FINE[b];FD[b]={nz:f.nz,nr:f.nr,dr:f.dr,dz:f.dz,Rz:f.Rz,code:b64(f.code,Uint8Array),u:b64(f.u,Uint8Array),p:b64(f.p,Uint8Array),T:b64(f.T,Uint8Array),gr:b64(f.gr,Int8Array),gz:b64(f.gz,Int8Array),umax:f.umax,pmin:f.pmin,pmax:f.pmax,kpi:f.kpi}}return FD[b]}
+$('#lbd').innerHTML=Object.keys(BURD).map(k=>`<option value="${k}"${k===bk?' selected':''}>${BURD[k][0]}</option>`).join('');
+const LCOL=[[194,112,61],[59,59,59],[107,107,107],[242,193,78]];
+let LGEO=null;
+function drawLay(){const cv=$('#lc'),b=$('#lbd').value,F=fine(b),v=$('#lv').value;const W=cv.clientWidth;if(!W||!F)return;const H=Math.min(660,Math.max(440,W*1.3));cv.style.height=H+'px';const dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+const ink=css('--ink'),mut=css('--mut');const zmax=F.nz*F.dz,Rm=F.nr*F.dr,top=14,left=46,sc=Math.min((H-28)/zmax,(W-left-40)/(2*Rm)),cx=left+(W-left-40)/2;LGEO={cx,sc,top,F};
+const img=g.createImageData(Math.round(W*dpr),Math.round(H*dpr)),d=img.data,IW=img.width;const ramp=v==='u'?ramps.vir:v==='p'?ramps.civ:ramps.T;
+for(let py=0;py<img.height;py++){const k=Math.floor((py/dpr-top)/sc/F.dz);if(k<0||k>=F.nz)continue;for(let px=0;px<IW;px++){const j=Math.floor(Math.abs(px/dpr-cx)/sc/F.dr);if(j>=F.nr)continue;const i=k*F.nr+j,c0=F.code[i];if(c0===255)continue;let c;
+if(v==='lay')c=LCOL[c0];else if(v==='u')c=rgb(ramps.vir,F.u[i]/255);else if(v==='p')c=rgb(ramps.civ,F.p[i]/255);else c=rgb(ramps.T,F.T[i]/255);const o=(py*IW+px)*4;d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=255}}
+g.putImageData(img,0,0);g.setTransform(dpr,0,0,dpr,0,0);
+if($('#ls').checked){const vel=(r,z)=>{const j=Math.floor(Math.abs(r)/F.dr),k=Math.floor(z/F.dz);if(j<0||j>=F.nr||k<0||k>=F.nz)return null;const i=k*F.nr+j;if(F.code[i]===255)return null;return[Math.sign(r||1)*F.gr[i],-F.gz[i]]};
+g.strokeStyle='rgba(255,255,255,.8)';g.lineWidth=1.1;
+for(const s of[-1,1])for(let q=0;q<8;q++){let r=s*(0.05+q*0.125)*F.Rz[0],z=F.dz*0.6;g.beginPath();g.moveTo(cx+r*sc,top+z*sc);for(let n=0;n<1500;n++){const a=vel(r,z);if(!a)break;const m=Math.hypot(a[0],a[1]);if(m<1e-6)break;r-=a[0]/m*0.05;z-=a[1]/m*0.05;if(z<0)break;g.lineTo(cx+r*sc,top+z*sc)}g.stroke()}}
+g.strokeStyle=ink;g.lineWidth=3;for(const s of[-1,1]){g.beginPath();F.Rz.forEach((R,k)=>{const px=cx+s*R*sc,py=top+(k+0.5)*F.dz*sc;k?g.lineTo(px,py):g.moveTo(px,py)});g.stroke()}
+g.fillStyle=mut;g.font='12px system-ui,sans-serif';g.textAlign='right';for(let z=0;z<=zmax;z+=5)g.fillText(z+' m',left-6,top+z*sc+4);g.textAlign='left';
+const labs={lay:'ore and coke layers',u:'superficial gas velocity',p:'gas pressure',T:'gas temperature'};$('#lh').textContent=labs[v];
+if(v==='lay')$('#lbar').innerHTML=['ore + limestone','coke','coke bed below melting','softened ore (cohesive zone)'].map((t,i)=>`<span><i style="background:rgb(${LCOL[[0,1,2,3][i]]});height:10px;width:14px"></i>${t}</span>`).join('');
+else{const lo=v==='u'?'0':v==='p'?(F.pmin).toFixed(0):'0',hi=v==='u'?F.umax.toFixed(1)+' m/s':v==='p'?F.pmax.toFixed(0)+' kPa':'2300 °C',rp=v==='u'?ramps.vir:v==='p'?ramps.civ:ramps.T;$('#lbar').innerHTML=`<span>${lo}</span><span style="flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,${[0,.2,.4,.6,.8,1].map(t=>'rgb('+rgb(rp,t)+')').join(',')})"></span><span>${hi}</span>`}
+const K=F.kpi;$('#lkpi').innerHTML=[['Top gas η<sub>CO</sub>',K.eta.toFixed(3)],['Top gas temperature',Math.round(K.Ttop)+' °C'],['Pressure drop',K.dP.toFixed(0)+' kPa'],['Cohesive zone top, centre / wall',K.cz0.toFixed(1)+' / '+K.cz1.toFixed(1)+' m']].map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join('')}
+$('#lc').addEventListener('pointermove',e=>{if(!LGEO)return;const{cx,sc,top,F}=LGEO,b=e.target.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,z=(y-top)/sc,j=Math.floor(Math.abs(x-cx)/sc/F.dr),k=Math.floor(z/F.dz);if(k<0||k>=F.nz||j>=F.nr)return;const i=k*F.nr+j;if(F.code[i]===255)return;
+$('#lr').textContent=(F.u[i]/255*F.umax).toFixed(2)+' m/s';$('#lz').textContent=`${z.toFixed(1)} m, r = ${((j+0.5)*F.dr).toFixed(1)} m: ${['ore','coke','coke bed','softened ore'][F.code[i]]}, p = ${(F.pmin+F.p[i]/255*(F.pmax-F.pmin)).toFixed(0)} kPa, gas ${Math.round(F.T[i]/255*2300)} °C.`});
+['#lbd','#lv','#ls'].forEach(x=>$(x).onchange=drawLay);
+
+/* ---------- AI surrogate ---------- */
+const AI=__AI__;
+const AIN=AI.model.inputs,AX=AI.model.X;const aval=[28,1366,2942,0];
+$('#asl').innerHTML=AIN.map((p,i)=>`<div><label for="a${i}">${p[1]}: <b id="ao${i}"></b></label><input id="a${i}" type="range" min="${p[2]}" max="${p[3]}" step="${(p[3]-p[2])/100}" value="${aval[i]}" style="width:100%;accent-color:var(--co2);height:28px"></div>`).join('');
+function gp(m,xn){let s=0;for(let i=0;i<AX.length;i++){let q=0;for(let d=0;d<4;d++){const t=(xn[d]-AX[i][d])/m.ls[d];q+=t*t}s+=m.sf2*Math.exp(-0.5*q)*m.alpha[i]}return s*m.std+m.mean}
+function aiPredict(x){const xn=x.map((v,i)=>(v-AIN[i][2])/(AIN[i][3]-AIN[i][2]));const o={};for(const k in AI.model.scalars)o[k]=gp(AI.model.scalars[k],xn);
+for(const f of['T','t','fs','co']){const P=AI.model.fields[f],c=P.gps.map(m=>gp(m,xn)),v=P.mean.slice();for(let i=0;i<c.length;i++){const B=P.basis[i];for(let n=0;n<v.length;n++)v[n]+=c[i]*B[n]}const[nr,nz]=P.shape;o[f]=[...Array(nr)].map((_,j)=>v.slice(j*nz,(j+1)*nz))}return o}
+$('#anote').innerHTML=`Gaussian-process surrogate trained on ${AI.model.n_train} runs of the 2D model (Latin-hypercube design over the four inputs; coke angle 25°). It reproduces the 2D model inside these ranges only. Errors on ${AI.n_test} test runs not used for training are given in the table "How good is the surrogate?".`;
+function drawAI(){const x=AIN.map((_,i)=>+$('#a'+i).value);x.forEach((v,i)=>$('#ao'+i).textContent=i===1?Math.round(v)+' K ('+Math.round(v-273)+' °C)':i===3?(v*100).toFixed(1)+' %':i===2?Math.round(v):v.toFixed(1)+'°');
+const p=aiPredict(x),r={z:AI.z,R:AI.R,xe:AI.xe,T:p.T,t:p.t,fs:p.fs,co:p.co};drawSection('#ac',r,$('#af').value,{cz:true,iso:true,gas:false,rr:false},{h:'#ah',bar:'#abar'});
+const E=AI.errors;$('#akpi').innerHTML=[['Top gas temperature',Math.round(p.Ttop_mix)+' °C','±'+E.Ttop_mix.mae.toFixed(1)],['Top gas η<sub>CO</sub>',p.eta.toFixed(3),'±'+E.eta.mae.toFixed(4)],['Cohesive zone top, centre',p.cz0.toFixed(1)+' m','±'+E.cz0.mae.toFixed(2)],['Cohesive zone top, wall',p.cz5.toFixed(1)+' m','±'+E.cz5.mae.toFixed(2)],['Pressure drop',p.dP.toFixed(0)+' kPa','±'+E.dP.mae.toFixed(1)]].map(([a,b,c])=>`<div><span>${a}</span><b>${b}</b><span>test error ${c}</span></div>`).join('');
+const s=$('#at svg'),W=s.clientWidth,H=s.clientHeight;if(W){const xm=xmid(r),Tt=[0,1,2,3,4,5].map(j=>p['Ttop'+j]),cz=[0,1,2,3,4,5].map(j=>p['cz'+j]);const a=axes(W,H,{l:46,r:46,t:12,b:40},[0,1],[100,500],'r/R (centre → wall)','°C',5,4);let g=a.g;const c0=Math.floor(Math.min(...cz)-0.5),c1=25,sy2=v=>12+(v-c0)/(c1-c0)*(H-52);
+for(let i=0;i<=4;i++){const v=c0+(c1-c0)*i/4;g+=`<text x="${W-40}" y="${sy2(v)+4}" font-size="12" fill="var(--co2)">${v.toFixed(1)}</text>`}
+g+=`<path d="${path(xm,Tt,a.sx,a.sy)}" stroke="var(--pa)" stroke-width="2.4" fill="none"/>`+xm.map((q,i)=>`<circle cx="${a.sx(q)}" cy="${a.sy(Tt[i])}" r="4" fill="var(--pa)"/>`).join('');
+g+=`<path d="${path(xm,cz,a.sx,sy2)}" stroke="var(--co2)" stroke-width="2.4" fill="none"/>`+xm.map((q,i)=>`<rect x="${a.sx(q)-4}" y="${sy2(cz[i])-4}" width="8" height="8" fill="var(--co2)"/>`).join('');s.innerHTML=g}}
+const ER=[['Ttop_mix','Top gas temperature, mixed','°C',1],['eta','Top gas η<sub>CO</sub>','–',4],['dP','Pressure drop','kPa',1],['cz0','Cohesive zone top, centre','m',2],['cz5','Cohesive zone top, wall','m',2],['field_T','Gas temperature field (mean over the furnace)','°C',1],['field_t','Solid temperature field','°C',1],['field_fs','Reduction degree field','–',3]];
+$('#aerr').innerHTML='<tr><th>Output</th><th class="n">Mean abs. error</th><th class="n">Max. error</th><th class="n">Range in the data</th></tr>'+ER.map(([k,l,u,dg])=>`<tr><td>${l}</td><td class="n">${AI.errors[k].mae.toFixed(dg)} ${u==='–'?'':u}</td><td class="n">${AI.errors[k].max.toFixed(dg)} ${u==='–'?'':u}</td><td class="n">${AI.ranges[k]?AI.ranges[k]:'–'}</td></tr>`).join('');
+$('#aerrn').textContent=`Test runs: ${AI.n_test} points of the 2D model drawn at random inside the input box, not used for training.`;
+AIN.forEach((_,i)=>$('#a'+i).oninput=drawAI);$('#af').onchange=drawAI;
+
+/* ---------- 1D vs 2D ---------- */
+function drawCmp(){const s=$('#cf svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const r=run(),q=$('#cq').value,nr=r.Xc.length,z=r.z,zmax=z[z.length-1];
+const xr=q==='fs'?[0,1]:[0,2200],xl=q==='fs'?'Reduction degree (–)':'Temperature (°C)';const m={l:52,r:14,t:12,b:40};const sx=x=>m.l+(x-xr[0])/(xr[1]-xr[0])*(W-m.l-m.r),sy=v=>m.t+v/Math.ceil(zmax)*(H-m.t-m.b);let g='';
+for(let i=0;i<=5;i++){const v=Math.ceil(zmax)*i/5,y=sy(v);g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${m.l-6}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v.toFixed(0)}</text>`}
+for(let i=0;i<=4;i++){const v=xr[0]+(xr[1]-xr[0])*i/4;g+=`<text x="${sx(v)}" y="${H-m.b+16}" text-anchor="middle" font-size="12" fill="var(--mut)">${+v.toFixed(2)}</text>`}
+g+=`<text x="${(m.l+W-m.r)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="var(--mut)">${xl}</text><text transform="translate(13 ${(m.t+H-m.b)/2}) rotate(-90)" text-anchor="middle" font-size="13" fill="var(--mut)">Distance from stock line (m)</text>`;
+const ser=[[r[q+'1d'],'1D model',css('--ink'),'6 4'],[r[q][0],'2D centre ring',css('--pa'),''],[r[q][Math.floor(nr/2)],'2D middle ring','#e3a019',''],[r[q][nr-1],'2D wall ring',css('--co2'),'']];
+ser.forEach(([v,,c,da])=>g+=`<path d="${v.map((x,i)=>(i?'L':'M')+sx(x).toFixed(1)+' '+sy(z[i]).toFixed(1)).join('')}" stroke="${c}" stroke-width="2.3" stroke-dasharray="${da}" fill="none"/>`);s.innerHTML=g;
+$('#cl').innerHTML=ser.map(([,l,c,da])=>`<span><i style="background:${c}${da?';opacity:.6':''}"></i>${l}</span>`).join('');$('#ch').textContent=`${$('#cq').selectedOptions[0].text}: 1D and 2D (${BURD[bk][0].toLowerCase()}, blast ${tb-273} °C)`}
+$('#cq').onchange=drawCmp;
+
+/* ---------- parameter study ---------- */
+const BC={kuwabara:css('--pa'),central:'#a33ea1',uniform:css('--mut'),peripheral:css('--co2')};
+function drawPar(){const s=$('#pa svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;$('#pt').textContent=(tb-273)+' °C';const a=axes(W,H,{l:50,r:14,t:12,b:40},[0,1],[100,500],'r/R (centre → wall)','Top gas temperature (°C)',5,4);let g=a.g;
+Object.keys(BURD).forEach(b=>{const r=RUNS[b+'_'+tb];if(!r)return;const xm=xmid(r);g+=`<path d="${path(xm,r.Ttop,a.sx,a.sy)}" stroke="${BC[b]}" stroke-width="2.4" fill="none"/>`+xm.map((x,i)=>`<circle cx="${a.sx(x)}" cy="${a.sy(r.Ttop[i])}" r="3.5" fill="${BC[b]}"/>`).join('')});s.innerHTML=g;
+$('#pal').innerHTML=Object.keys(BURD).map(b=>`<span><i style="background:${BC[b]}"></i>${BURD[b][0]}</span>`).join('');
+const s2=$('#pb svg'),W2=s2.clientWidth,H2=s2.clientHeight;let lo=99,hi=0;Object.keys(BURD).forEach(b=>{const r=RUNS[b+'_'+tb];if(r)r.cz.forEach(c=>{if(!isNaN(c[0])){lo=Math.min(lo,c[0]);hi=Math.max(hi,c[0])}})});
+const b2=axes(W2,H2,{l:56,r:14,t:12,b:40},[0,1],[Math.ceil(hi+0.3),Math.floor(lo-0.3)],'r/R (centre → wall)','Depth below stock line (m)',5,4);let h=b2.g;
+Object.keys(BURD).forEach(b=>{const r=RUNS[b+'_'+tb];if(!r)return;const xm=xmid(r),ys=r.cz.map(c=>c[0]);h+=`<path d="${path(xm,ys,b2.sx,b2.sy)}" stroke="${BC[b]}" stroke-width="2.4" fill="none"/>`+xm.map((x,i)=>`<circle cx="${b2.sx(x)}" cy="${b2.sy(ys[i])}" r="4" fill="${BC[b]}"/>`).join('')});s2.innerHTML=h;$('#pbl').innerHTML=$('#pal').innerHTML;
+$('#pt2').innerHTML='<tr><th>Burden distribution</th><th class="n">Blast (°C)</th><th class="n">Top gas (°C)</th><th class="n">η<sub>CO</sub></th><th class="n">Top T centre / wall (°C)</th><th class="n">Cohesive top centre / wall (m)</th><th class="n">Δp (kPa)</th></tr>'+Object.keys(BURD).flatMap(b=>TBS.map(t=>{const r=RUNS[b+'_'+t];if(!r)return'';const n=r.cz.length;return`<tr><td>${BURD[b][0]}</td><td class="n">${t-273}</td><td class="n">${Math.round(r.Ttop_mix)}</td><td class="n">${r.eta.toFixed(3)}</td><td class="n">${Math.round(r.Ttop[0])} / ${Math.round(r.Ttop[n-1])}</td><td class="n">${r.cz[0][0].toFixed(1)} / ${r.cz[n-1][0].toFixed(1)}</td><td class="n">${(r.dP*9.80665/1000).toFixed(0)}</td></tr>`})).join('')}
+
+/* ---------- validation 1970b ---------- */
+const S=D.studies,names={P0:'Top pressure',dp1:'Ore diameter',Fb:'Blast volume',Tb:'Blast temperature',Tb_steam:'Blast temperature with steam',xO2:'Oxygen enrichment',hp:'Heat-transfer coefficient',wall:'Wall heat loss'};
+$('#ss').innerHTML=Object.keys(S).map(k=>`<option value="${k}">${S[k].fig}: ${names[k]}</option>`).join('');let q='W';
+function drawR(){const k=$('#ss').value,st=S[k],s=$('#rf svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const f=k==='P0'?1e-4:1;
+const mx=st.mx.map(x=>x*f),px=st.px.map(x=>x*f),my=q==='W'?st.mW:st.mC,py=q==='W'?st.pW:st.pC;
+const xs=mx.concat(px),ys=my.concat(py);let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),pad=(y1-y0)*0.12||5;
+const a=axes(W,H,{l:58,r:14,t:12,b:40},[x0,x1],[y0-pad,y1+pad],st.xlabel.replace('(kg/m²)','(10⁴ kg/m²)'),q==='W'?'W_p (t/h)':'C_r (kg C/t)',5,5);let g=a.g;
+g+=`<path d="${path(px,py,a.sx,a.sy)}" stroke="var(--pa)" stroke-width="2.2" stroke-dasharray="6 4" fill="none"/>`+px.map((x,i)=>`<rect x="${a.sx(x)-4}" y="${a.sy(py[i])-4}" width="8" height="8" fill="var(--pa)"/>`).join('');
+g+=`<path d="${path(mx,my,a.sx,a.sy)}" stroke="${css('--co2')}" stroke-width="2.5" fill="none"/>`+mx.map((x,i)=>`<circle cx="${a.sx(x)}" cy="${a.sy(my[i])}" r="4.5" fill="${css('--co2')}"/>`).join('');
+s.innerHTML=g;$('#sh').textContent=`${st.fig}: ${names[k]} — model vs paper`;$('#sc').textContent='Conditions: '+st.cond+'.'}
+$('#ss').onchange=drawR;document.querySelectorAll('#sq button').forEach(b=>b.onclick=()=>{q=b.dataset.q;document.querySelectorAll('#sq button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawR()});
+
+/* ---------- 1D profiles ---------- */
+const P=D.D1967;$('#kT').textContent=Math.round(P.T[0])+' K';$('#kF').textContent=P.fs[P.fs.length-1].toFixed(3);
+function drawP(){const s=$('#pf svg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const v=$('#cv').value,m={l:52,r:14,t:12,b:40};let ser,xr,xl;
+if(v==='temp'){ser=[['T','gas T',css('--pa')],['t','solid t','#e3a019']];xr=[300,2300];xl='Temperature (K)'}
+else if(v==='red'){ser=[['fs','fs reduction',css('--co2')],['fl','fl limestone',css('--gr')]];xr=[0,1];xl='Fraction (–)'}
+else if(v==='gas'){ser=[['x','CO','#1240e0'],['y','CO₂',css('--pa')],['w','H₂',css('--gr')],['v','H₂O','#8a5cf5']];xr=[0,0.45];xl='Mole fraction (–)'}
+else{ser=[['p','pressure',css('--co2')]];xr=[1.5,3];xl='Gas pressure (10⁴ kg/m²)'}
+const zmax=Math.ceil(P.z[P.z.length-1]);const sx=x=>m.l+(x-xr[0])/(xr[1]-xr[0])*(W-m.l-m.r),sy=z=>m.t+z/zmax*(H-m.t-m.b);let g='';
+for(let i=0;i<=5;i++){const z=zmax*i/5,y=sy(z);g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${m.l-6}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${z.toFixed(0)}</text>`}
+for(let i=0;i<=4;i++){const xv=xr[0]+(xr[1]-xr[0])*i/4;g+=`<text x="${sx(xv)}" y="${H-m.b+16}" text-anchor="middle" font-size="12" fill="var(--mut)">${+xv.toFixed(2)}</text>`}
+g+=`<text x="${(m.l+W-m.r)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="var(--mut)">${xl}</text><text transform="translate(13 ${(m.t+H-m.b)/2}) rotate(-90)" text-anchor="middle" font-size="13" fill="var(--mut)">Distance from stock line z (m)</text>`;
+ser.forEach(([k,,c])=>g+=`<path d="${P[k].map((x,i)=>(i?'L':'M')+sx(x).toFixed(1)+' '+sy(P.z[i]).toFixed(1)).join('')}" stroke="${c}" stroke-width="2.2" fill="none"/>`);s.innerHTML=g;
+$('#pl').innerHTML=ser.map(([,l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}
+$('#cv').onchange=drawP;
+
+/* ---------- equations ---------- */
+const EQ=__EQ__;
+$('#et').innerHTML='<tr><th>Part of the model</th><th>Equation / data</th><th>Source</th><th>Python</th></tr>'+EQ.map(e=>`<tr><td>${e[0]}</td><td>${e[1]}</td><td>${e[2]}</td><td><code>${e[3]}</code></td></tr>`).join('');
+
+/* ---------- data ---------- */
+function dl(name,rows){const t=rows.map(r=>r.join(',')).join('\n');$('#csv').value=t;$('#csvw').hidden=false;let msg=name+': shown below';try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();msg+=' and downloaded (if the browser allows it)'}catch(e){}
+if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>{$('#dn').textContent=msg+'; copied to the clipboard.'}).catch(()=>{$('#dn').textContent=msg+'.'})}else $('#dn').textContent=msg+'.'}
+$('#d1').onclick=()=>{const r=run(),xm=xmid(r),rows=[['ring','r_over_R','z_m','R_m','gas_T_C','solid_t_C','reduction_fs','eta_CO_local','Gz_kg_m2h']];r.Xc.forEach((_,j)=>r.z.forEach((zz,i)=>rows.push([j+1,xm[j].toFixed(4),zz,r.R[i],r.T[j][i],r.t[j][i],r.fs[j][i],r.co[j][i],r.Gz[j][i]])));dl(`bf2d_${key()}.csv`,rows)};
+$('#d2').onclick=()=>{const rows=[['burden','blast_C','top_gas_C','eta_CO','eta_CO_1D','top_gas_1D_C','cz_top_centre_m','cz_top_wall_m','dP_kPa']];Object.values(RUNS).forEach(r=>{const n=r.cz.length;rows.push([r.burden,r.Tb-273,r.Ttop_mix,r.eta,r.eta1d,r.Ttop1d,r.cz[0][0],r.cz[n-1][0],(r.dP*9.80665/1000).toFixed(1)])});dl('bf2d_summary.csv',rows)};
+$('#d3').onclick=()=>{const r=run(),n=r.Xc.length,rows=[['z_m','T1D_C','T2D_centre_C','T2D_wall_C','t1D_C','t2D_centre_C','t2D_wall_C','fs1D','fs2D_centre','fs2D_wall']];r.z.forEach((zz,i)=>rows.push([zz,r.T1d[i],r.T[0][i],r.T[n-1][i],r.t1d[i],r.t[0][i],r.t[n-1][i],r.fs1d[i],r.fs[0][i],r.fs[n-1][i]]));dl(`bf1d_vs_2d_${key()}.csv`,rows)};
+$('#d4').onclick=()=>{const rows=[['study','figure','x','model_Wp_t_h','model_Cr_kgC_t','source']];Object.entries(S).forEach(([k,st])=>{st.mx.forEach((x,i)=>rows.push([k,st.fig,x,st.mW[i],st.mC[i],'model']));st.px.forEach((x,i)=>rows.push([k,st.fig,x,st.pW[i],st.pC[i],'paper figure']))});dl('repro_1970b.csv',rows)};
+
+function drawAll(){kpis();draw2D();drawTop();ringTable();drawLay();drawAI();drawCmp();drawPar();drawR();drawP()}
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(drawAll,120)});
+drawAll();
+}</script></body></html>

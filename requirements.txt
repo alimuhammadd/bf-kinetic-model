@@ -1,0 +1,8 @@
+# Web app (streamlit run streamlit_app.py) - also what Streamlit Community Cloud installs
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+matplotlib>=3.7
+Pillow>=9
+plotly>=5
+streamlit>=1.45
