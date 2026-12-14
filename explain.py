@@ -90,6 +90,28 @@ def overview(T, d):
 
 
 # ------------------------------------------------------------------------------------------------ 1D run
+def zones_1d(r):
+    """Depths (m) of the zones marked on the 1D charts; the same rules as the text of run1d."""
+    z = np.asarray(r["z"], float); Tg = np.asarray(r["T"], float) - 273.15; t = np.asarray(r["t"], float) - 273.15
+    fl = np.asarray(r["fl"], float); H = float(z[-1]); Z = {}
+    flat = np.abs(np.gradient(t, z)) < 20.0
+    close = (np.abs(Tg - t) < 25) & flat & (z > 1) & (z < 0.85 * H)
+    if close.any():
+        Z["reserve"] = (float(z[close][0]), float(z[close][-1]))
+    a, b = _depth(z, fl, 0.1), _depth(z, fl, 0.9)
+    if a is not None and b is not None:
+        Z["lime"] = (a, b)
+    R2 = np.asarray(r["R"].get("R2", np.zeros_like(z)), float)
+    if R2.max() > 0:
+        sl = (R2 > 0.05 * R2.max()) & (z > 2)
+        if sl.any():
+            Z["loss"] = (float(z[sl][0]), None)
+    a, b = _depth(z, t, 1200), _depth(z, t, 1400)
+    if a is not None:
+        Z["cohesive"] = (a, b if b is not None else H)
+    return Z
+
+
 def run1d(T, r, label):
     z = np.asarray(r["z"], float); Tg = np.asarray(r["T"], float) - 273.15; t = np.asarray(r["t"], float) - 273.15
     fs = np.asarray(r["fs"], float); fl = np.asarray(r["fl"], float)

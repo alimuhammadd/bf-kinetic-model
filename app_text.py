@@ -455,4 +455,10 @@ ZH = {
     "Press the button above to draw the comparison; this panel then gives the top-gas numbers of the model next to Muchi's.": '按上方按钮绘制对比图；之后本面板会给出模型与 Muchi 的炉顶煤气数值对比。',
     'Compare the shapes first: where T and t meet, where f<sub>s</sub> rises, where f<sub>l</sub> jumps, where CO<sub>2</sub> reaches zero. Then the levels: differences come from inputs the paper does not give and had to be assumed.': '先比较形状：T 和 t 在哪里重合，f<sub>s</sub> 在哪里上升，f<sub>l</sub> 在哪里跃升，CO<sub>2</sub> 在哪里降到零。再比较数值：差异来自论文未给出、只能假设的输入。',
     'What each line means:': '每条线的含义：',
+    'Mark the zones on the charts': '在图上标出各区域',
+    'thermal reserve zone: gas ≈ solid, little reaction': '热储备区：煤气 ≈ 固体，反应很少',
+    'limestone decomposes': '石灰石分解',
+    'solution loss starts: C + CO₂ → 2CO': '碳溶反应开始：C + CO₂ → 2CO',
+    'cohesive zone: ore softens (1200 °C) and melts (1400 °C)': '软熔带：矿石软化（1200 °C）并熔化（1400 °C）',
+    'from {a} m': '自 {a} m 起',
 }

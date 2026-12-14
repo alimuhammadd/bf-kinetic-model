@@ -299,11 +299,23 @@ def line_chart(W, H, series, xr=None, yr=None, xlab="", ylab="", ml=52, mb=40, m
     return s + "</svg>", X, Y
 
 
-def depth_chart(W, H, zmax, z, series, xr, title, items, leg_h=18):
-    """Profiles against depth, drawn on the same vertical scale as the furnace picture next to it."""
+def depth_chart(W, H, zmax, z, series, xr, title, items, leg_h=18, bands=None, marks=True):
+    """Profiles against depth, drawn on the same vertical scale as the furnace picture next to it.
+    bands: (z0, z1, colour, tag) shaded behind the curves; z1 None = a dashed line at z0."""
     X = lambda v: 6 + (W - 12) * (v - xr[0]) / (xr[1] - xr[0])
     Yz = lambda v: H * v / zmax
     s = f'<svg width="{W}" height="{H+24}" style="overflow:visible">'
+    for z0, z1, col, tag in (bands or []):
+        if z1 is None:
+            s += (f'<line x1="0" x2="{W}" y1="{Yz(z0):.1f}" y2="{Yz(z0):.1f}" stroke="{col}" stroke-width="1.6" '
+                  f'stroke-dasharray="3 3" />')
+            yt = Yz(z0) - 3; xt = W - 15
+        else:
+            s += (f'<rect x="0" y="{Yz(z0):.1f}" width="{W}" height="{max(Yz(z1) - Yz(z0), 2):.1f}" fill="{col}" '
+                  f'fill-opacity=".16" stroke="{col}" stroke-opacity=".55" stroke-width="1" />')
+            yt = Yz(z0) + 13; xt = 3
+        if marks:
+            s += f'<text x="{xt}" y="{yt:.1f}" fill="{col}" font-size="12" font-weight="700">{tag}</text>'
     for zz in np.arange(0, zmax + 0.01, 5):
         s += f'<line x1="0" x2="{W}" y1="{Yz(zz):.1f}" y2="{Yz(zz):.1f}" stroke="{C["rule"]}" />'
     for v in _nice(*xr, n=3):

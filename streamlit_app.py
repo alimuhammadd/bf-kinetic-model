@@ -29,6 +29,7 @@ import importlib
 import explain as EX
 EX = importlib.reload(EX)   # a running server picks up a changed explain.py without a restart
 import castui as U
+U = importlib.reload(U)       # same for the drawing helpers
 from castui import C, at, read, tick
 from app_text import ZH
 
@@ -483,19 +484,36 @@ elif page == "1D run":
         depth = "".join(at(0, P.y(zz) - 8, f'<div class=cap style="width:36px;text-align:right">{zz:.0f} m</div>')
                         for zz in np.arange(0, H + 0.01, 5))
         z = r1["z"]; Hpx = P.y(H) - P.y(0)
+        show_z = st.toggle(T("Mark the zones on the charts"), value=True, key="zones1")
+        ZN = EX.zones_1d(r1) if show_z else {}
+        ZCOL = {"reserve": "#7fc48d", "lime": "#9db4c8", "loss": "#e06a2a", "cohesive": "#ff5a4a"}
+        ZTAG = {"reserve": "①", "lime": "②", "loss": "③", "cohesive": "④"}
+        bands = [(a, b, ZCOL[k], ZTAG[k]) for k, (a, b) in ZN.items()]
         charts = (U.depth_chart(165, Hpx, H, z, [(r1["T"] - 273.15, C["glow"], 2.5, False),
                                                  (r1["t"] - 273.15, C["txt"], 1.6, True)], (0, 2200),
-                                T("Temperature, °C"), [(T("gas"), C["glow"], 3, False), (T("solid"), C["txt"], 2, True)])
+                                T("Temperature, °C"), [(T("gas"), C["glow"], 3, False), (T("solid"), C["txt"], 2, True)],
+                                bands=bands)
                   + U.depth_chart(165, Hpx, H, z, [(r1["fs"], C["silver"], 2.5, False), (r1["fl"], C["cool"], 1.6, True)],
-                                  (0, 1), T("Reduction"), [(T("ore"), C["silver"], 3, False), (T("limestone"), C["cool"], 2, True)])
+                                  (0, 1), T("Reduction"), [(T("ore"), C["silver"], 3, False), (T("limestone"), C["cool"], 2, True)],
+                                  bands=bands, marks=False)
                   + U.depth_chart(165, Hpx, H, z, [(r1["x"], C["hot"], 2.5, False), (r1["y"], C["glow"], 1.8, True),
                                                    (r1["w"], C["cool"], 1.6, False)], (0, 0.45), T("Gas composition"),
-                                  [("CO", C["hot"], 3, False), ("CO₂", C["glow"], 2, True), ("H₂", C["cool"], 2, False)]))
+                                  [("CO", C["hot"], 3, False), ("CO₂", C["glow"], 2, True), ("H₂", C["cool"], 2, False)],
+                                  bands=bands, marks=False))
+        ZTXT = {"reserve": T("thermal reserve zone: gas ≈ solid, little reaction"),
+                "lime": T("limestone decomposes"),
+                "loss": T("solution loss starts: C + CO₂ → 2CO"),
+                "cohesive": T("cohesive zone: ore softens (1200 °C) and melts (1400 °C)")}
+        zleg = "".join(f'<div style="margin:2px 0"><b style="color:{ZCOL[k]}">{ZTAG[k]}</b> '
+                       f'{(f"{a:.1f}–{b:.1f} m" if b is not None else T("from {a} m", a=f"{a:.1f}"))} · {ZTXT[k]}</div>'
+                       for k, (a, b) in ZN.items())
         inner = (top_row + depth + P.img(pic_column(r1["zg"], r1["Dg"], z, r1["T"] - 273.15))
                  + at(P.l + P.w + 26, P.y(0) - 46, f'<div style="display:flex;gap:22px">{charts}</div>')
+                 + (at(P.l + P.w + 26, P.y(g.Z1) + 58, f'<div class=cap style="font-size:13px;line-height:1.45">{zleg}</div>', 540)
+                    if zleg else "")
                  + at(P.l, P.y(g.Z1) + 30, '<div class=cap>' + T("{f}, stage {s}, {c} · colour: gas temperature",
                       f=fu_lab, s=k_[1], c=T("converged") if r1["converged"] else T("NOT converged")) + '</div>'))
-        show(U.stage(880, P.y(g.Z1) + 60, inner))
+        show(U.stage(880, P.y(g.Z1) + 66 + 21 * len(ZN), inner))
         df = pd.DataFrame({k: r1[k] for k in ("z", "T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b")})
         for k_r, v_r in r1["R"].items():
             df[k_r] = v_r
