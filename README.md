@@ -1,5 +1,7 @@
 # BF Kinetic Model — Muchi (1967), Yagi & Muchi (1970a, 1970b)
 
+**Online app:** https://bf-kinetic-jiaming.streamlit.app (Streamlit Community Cloud; from mainland China it may need a VPN, or run it locally as in §1).
+
 One steady one-dimensional kinetic model of the iron blast furnace, rebuilt **in three stages, one per paper**:
 
 | Stage | Paper | What the stage adds |
