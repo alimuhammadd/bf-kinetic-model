@@ -71,3 +71,17 @@ def test_3d_overview_builds():
     assert len(P["co"]) == len(d["co"]) * len(d["co"][0])
     h = A3.html(P, "", {})
     assert "THREE.WebGLRenderer" in h and "OrbitControls" in h
+
+
+def test_explain_panels_build_from_stored_runs():
+    import explain as EX
+    from bfkin import kinetic2d as K2
+    import json, os
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    d = json.load(open(os.path.join(here, "bfkin", "data", "repro2d", "kuwabara_1366.json")))
+    f = K2.stored_fine("kuwabara", 1366)
+    T = lambda _s, **kw: _s.format(**kw) if kw else _s
+    for h in (EX.overview(T, d), EX.furnace2d(T, d, "x"), EX.gasflow(T, d, f), EX.equations(T)):
+        assert "How to read this page" in h and "{" not in h.replace("{margin", "").split("</style>")[1]
+    r = EX.gas_ratio(f)
+    assert r["cz"] > r["shaft"] > 1.0          # gas favours coke more once the ore has softened

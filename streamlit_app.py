@@ -24,6 +24,7 @@ from bfkin import kinetic1d as K, kinetic2d as K2, stages as S, surrogate as SG
 from bfkin import paper_data as PD, balances as BAL, burden as BU
 import anim as AN
 import anim3d as A3
+import explain as EX
 import castui as U
 from castui import C, at, read, tick
 from app_text import ZH
@@ -43,6 +44,15 @@ def T(_s, **kw):
 
 def show(html):
     st.markdown(html.replace("\n", " "), unsafe_allow_html=True)
+
+
+def explain_box(make, key):
+    """'Explain this page' panel; the text is built only when the panel is opened once (then kept open)."""
+    with st.expander(T("Explain this page"), expanded=bool(st.session_state.get(key))):
+        try:
+            show(make())
+        except Exception as ex:  # the panel must never break the page
+            show(f'<div class=cap>{T("No explanation for this view.")} ({type(ex).__name__})</div>')
 
 
 PAGES = ["Overview", "1D run", "2D furnace", "Gas flow", "AI surrogate", "Validation", "Equations", "Balances"]
@@ -395,6 +405,7 @@ if page == "Overview":
         else:
             g = U.Geo(d["z"], d["R"]); P = U.Place(g, 40, 10, 860)
             show_stage(860, 930, P.img(ring_pic(d, "T")))
+    explain_box(lambda: EX.overview(T, d), "xpl0")
 
 # ================================================================================================ 1D run
 elif page == "1D run":
@@ -486,6 +497,7 @@ elif page == "1D run":
         for k_r, v_r in r1["R"].items():
             df[k_r] = v_r
         st.download_button(T("Download the profiles (CSV)"), csv_bytes(df), "profiles_1d.csv", "text/csv")
+        explain_box(lambda: EX.run1d(T, r1, f'{fu_lab}, {k_[1]}, {T("Productivity") if r1["prod"] else T("Plant")}'), "xpl1")
     # ---------------- reaction rates and results table
     a, b = st.columns([1.45, 1], gap="large")
     with a:
@@ -690,6 +702,8 @@ elif page == "2D furnace":
             show(f'<div style="font-weight:600;margin-bottom:4px">{T("Solid temperature, 2D against 1D")}</div>'
                  f'<div class=cap style="margin-bottom:8px">{U.legend([(T("centre ring"), C["glow"], 3, False), (T("wall ring"), C["hot"], 2, False), (T("1D model"), C["cool"], 2, True)])}</div>'
                  + svg)
+    if d is not None:
+        explain_box(lambda: EX.furnace2d(T, d, label), "xpl2")
 
 # ================================================================================================ Gas flow
 elif page == "Gas flow":
@@ -737,6 +751,7 @@ elif page == "Gas flow":
                        under=PL.img(pf["layers_plain"], glow=False))
         else:
             show_stage(880, 880, PL.img(pf["layers"], glow=False) + inner)
+    explain_box(lambda: EX.gasflow(T, dref, f), "xpl3")
 
 # ================================================================================================ AI surrogate
 elif page == "AI surrogate":
@@ -811,6 +826,7 @@ elif page == "AI surrogate":
             show(f'<div class=sec style="font-size:30px">{T("AI against the 2D model at {a}°", a=f"{ang:.2f}")}</div>'
                  + U.table([T("Output"), T("AI surrogate "), T("2D model"), T("AI − 2D")], rows)
                  + f'<div class=cap style="margin-top:8px">{T("The 2D result is also on the pages 2D furnace (New case) and Gas flow (Last 2D run).")}</div>')
+    explain_box(lambda: EX.ai(T, p, a_, best, eta_s, dP_s, angles, e, sg.m["n_train"]), "xpl4")
 
 # ================================================================================================ Validation
 elif page == "Validation":
@@ -935,6 +951,12 @@ elif page == "Validation":
             "Conditions: {c}. Model minus paper: production rate {w1} to {w2} t/h, carbon ratio {c1} to {c2} kg C/t (paper "
             "values interpolated at the model points).", c=s["cond"], w1=f"{dW.min():+.1f}", w2=f"{dW.max():+.1f}",
             c1=f"{dC.min():+.0f}", c2=f"{dC.max():+.0f}") + '</div>')
+    explain_box(lambda: EX.validation(
+        T, part, hk=heikkila_curves() if part == "Ferrous materials" else None,
+        t2=repro("y70a_T2"), pp=PD.TABLE2_1970A, stg=repro("stages"),
+        study=s if part == "Yagi & Muchi 1970b" else None,
+        study_name=T(names[key]) if part == "Yagi & Muchi 1970b" else "",
+        rep={k: repro(k) for k in ("Tb", "xO2", "wall")}), "xpl5")
 
 # ================================================================================================ Balances
 elif page == "Balances":
@@ -1028,6 +1050,7 @@ elif page == "Balances":
             "25 °C. Out: top gas at the computed temperature, hot metal and slag at the tapping temperature of Muchi (1967) "
             "Table 1, dust and the shaft wall loss of the model. Shown as heat supply (carbon and hydrogen burned, hot "
             "blast) against heat demand. Code: bfkin/balances.py.") + '</div>')
+    explain_box(lambda: EX.balances(T, bal, mode), "xpl7")
 
 # ================================================================================================ Equations
 else:
@@ -1059,3 +1082,4 @@ else:
     show(U.table([T("Part of the model"), T("Equation"), T("Source"), T("Python function")],
                  [((b if zh else a), (d_ if zh else c), (src.replace("this program", "本程序") if zh else src),
                    f"<code style='color:{C['hot']};background:transparent'>{fn}</code>") for a, b, c, d_, src, fn in EQ]))
+    explain_box(lambda: EX.equations(T), "xpl6")

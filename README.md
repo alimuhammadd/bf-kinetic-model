@@ -232,5 +232,8 @@ My furnace has a third switch, *Reduction rate per material (level 2)*: R1 becom
   It is a picture of the axisymmetric 2D model, not a 3D model, and the motion is added to a steady result.
 * `requirements.txt` holds only what the web app needs (also what Streamlit Community Cloud installs);
   `requirements-desktop.txt` adds PySide6 and pytest. `.gitignore` for GitHub.
+* **Explain this page** (`explain.py`): a panel at the bottom of every page that says how to read the page, what the
+  result on screen says (every number filled in from the run, so it changes with the run) and three likely questions
+  with answers. Plain templates, no language model, works offline, English and 中文.
 * Streamlit Community Cloud does not serve China (apps are hosted in the United States), so in Beijing run the app
   on your own computer; the online link works with a VPN or outside China.
