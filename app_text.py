@@ -320,4 +320,8 @@ ZH = {
     'belly': '炉腰',
     'cohesive zone': '软熔带',
     'Same numbers as the 2D furnace page. Between the ring centres the fields are interpolated for the picture.': '数值与二维高炉页面相同。环带中心之间的数值仅为绘图而插值。',
+    'Gas colour': '气体颜色',
+    'CO used': 'CO 利用',
+    'Temperature': '温度',
+    'Drag to turn, scroll to zoom. Furnace A: the 2D result turned around the axis, a quarter cut away. The motion is added to the steady-state result.': '拖动可旋转，滚轮可缩放。A 高炉：二维结果绕轴旋转并切去四分之一。动画是在稳态结果上添加的。',
 }

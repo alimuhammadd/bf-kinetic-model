@@ -226,9 +226,10 @@ The browser opens at http://localhost:8501. It runs on your own computer and wor
 My furnace has a third switch, *Reduction rate per material (level 2)*: R1 becomes a sum over sinter, pellets and lump ore with their own rate constants (Usui et al. 1991 for sinter, the papers for pellets, lump fitted to Heikkilä et al. 2020). The single-particle check is on Validation → Ferrous materials (`bfkin/particle.py`).
 
 ### Added on 14 December 2026
-* **3D view** page (`viz3d.py`): the 2D ring results turned around the furnace axis with a quarter cut away
-  (Plotly, drag to turn). Cut faces show the layers or a field; two shells mark the top (softening) and bottom
-  (melting) of the cohesive zone. It is a picture of the axisymmetric 2D model, not a 3D model.
+* **Overview in 3D** (`anim3d.py`, three.js r147 bundled in `assets/js`, MIT licence, so it works offline): the stored
+  2D result of furnace A turned around the axis with a quarter cut away; the ore/coke layers come down on the cut
+  faces and gas tracers rise along the computed flow, coloured by CO utilisation or gas temperature; drag to turn.
+  It is a picture of the axisymmetric 2D model, not a 3D model, and the motion is added to a steady result.
 * `requirements.txt` holds only what the web app needs (also what Streamlit Community Cloud installs);
   `requirements-desktop.txt` adds PySide6 and pytest. `.gitignore` for GitHub.
 * Streamlit Community Cloud does not serve China (apps are hosted in the United States), so in Beijing run the app

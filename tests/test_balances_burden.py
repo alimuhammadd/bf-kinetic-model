@@ -60,13 +60,14 @@ def test_particle_order_matches_heikkila():
     assert f("sinter", 900) > f("pellet", 900)
 
 
-def test_3d_view_builds():
+def test_3d_overview_builds():
     import json, os
-    import viz3d as V
+    import anim3d as A3
     from bfkin import kinetic2d as K2
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     d = json.load(open(os.path.join(here, "bfkin", "data", "repro2d", "kuwabara_1366.json")))
     f = K2.stored_fine("kuwabara", 1366)
-    for fld in ("layers", "T", "t", "fs", "co"):
-        fig = V.figure(d, f, fld)
-        assert len(fig.data) > 5
+    P = A3.payload(d, f)
+    assert len(P["co"]) == len(d["co"]) * len(d["co"][0])
+    h = A3.html(P, "", {})
+    assert "THREE.WebGLRenderer" in h and "OrbitControls" in h

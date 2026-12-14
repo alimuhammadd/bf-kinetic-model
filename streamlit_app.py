@@ -23,7 +23,7 @@ import streamlit.components.v1 as components
 from bfkin import kinetic1d as K, kinetic2d as K2, stages as S, surrogate as SG
 from bfkin import paper_data as PD, balances as BAL, burden as BU
 import anim as AN
-import viz3d as V3
+import anim3d as A3
 import castui as U
 from castui import C, at, read, tick
 from app_text import ZH
@@ -45,7 +45,7 @@ def show(html):
     st.markdown(html.replace("\n", " "), unsafe_allow_html=True)
 
 
-PAGES = ["Overview", "1D run", "2D furnace", "3D view", "Gas flow", "AI surrogate", "Validation", "Equations", "Balances"]
+PAGES = ["Overview", "1D run", "2D furnace", "Gas flow", "AI surrogate", "Validation", "Equations", "Balances"]
 BURDEN_SHORT = {"kuwabara": "Coke centre", "central": "Strong centre", "uniform": "Uniform", "peripheral": "Peripheral"}
 BURDEN_NOTE = {"kuwabara": "coke 25°, ore 28°", "central": "coke 25°, ore 32°", "uniform": "same ore/coke in every ring",
                "peripheral": "coke 28°, ore 25°"}
@@ -211,6 +211,11 @@ def anim_data(tag, _d, _f, burden=True, n_tracers=420):
     return AN.payload(_d, _f, burden, n_tracers)
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def anim3d_data(tag, _d, _f):
+    return A3.payload(_d, _f)
+
+
 @st.cache_data(show_spinner=False, max_entries=40)
 def iso_lines(tag, _d):
     A = lambda k: np.asarray(_d[k], float)
@@ -371,20 +376,25 @@ if page == "Overview":
             f'<div><div class=w>{w}</div><div class=cap style="font-size:13.5px">{t}</div></div></div>'
             for i, (y, w, t) in enumerate(steps)) + "</div>")
     with R_:
-        g = U.Geo(d["z"], d["R"]); P = U.Place(g, 40, 10, 860)
         cz0 = d["cz"][0][0]
         f0 = fine_field("kuwabara", 1366)
-        inner = (zones(P)
-                 + at(P.xr(0.2) + 90, P.y(0.2) - 16, read(T("Top gas"), f"{d['Ttop_mix']:.0f} °C"))
-                 + at(P.xr(8) + 90, P.y(8), read(T("CO turned into CO₂"), f"{100 * d['eta']:.1f} %"))
-                 + tick(P.xr(cz0) + 10, P.y(cz0), 70, C["hot"])
-                 + at(P.xr(cz0) + 90, P.y(cz0) - 48, read(T("Ore softens at"), f"{cz0:.1f} m", T("below the stock line"),
-                                                           color=C["hot"]))
-                 + at(P.l + 84, P.y(g.Z1) + 10, f'<div class=cap>{T("Furnace A, 2D model: the burden comes down, the gas goes up. The motion is added to the steady-state result.")}</div>', 520))
+        show('<div style="display:flex;gap:38px;flex-wrap:wrap;margin:6px 0 4px">'
+             + read(T("Top gas"), f"{d['Ttop_mix']:.0f} °C")
+             + read(T("CO turned into CO₂"), f"{100 * d['eta']:.1f} %")
+             + read(T("Ore softens at"), f"{cz0:.1f} m", T("below the stock line"), color=C["hot"]) + "</div>")
         if f0 is not None:
-            show_stage(860, 930, inner, moving(P, anim_data("kuwabara_1366", d, f0), "ov", (P.l, P.y(g.Z1) + 10)))
+            h3 = A3.html(anim3d_data("kuwabara_1366", d, f0), U.css(), dict(
+                pause=T("Pause"), play=T("Play"), colour=T("Gas colour"), co=T("CO used"), T=T("Temperature"),
+                lT=T("Gas temperature"), lC=T("CO turned into CO₂"),
+                hint=T("Drag to turn, scroll to zoom. Furnace A: the 2D result turned around the axis, a quarter cut away. "
+                       "The motion is added to the steady-state result.")), 860)
+            if hasattr(st, "iframe"):
+                st.iframe(h3, height=866)
+            else:
+                components.html(h3, height=866)
         else:
-            show_stage(860, 930, P.img(ring_pic(d, "T")) + inner)
+            g = U.Geo(d["z"], d["R"]); P = U.Place(g, 40, 10, 860)
+            show_stage(860, 930, P.img(ring_pic(d, "T")))
 
 # ================================================================================================ 1D run
 elif page == "1D run":
@@ -680,43 +690,6 @@ elif page == "2D furnace":
             show(f'<div style="font-weight:600;margin-bottom:4px">{T("Solid temperature, 2D against 1D")}</div>'
                  f'<div class=cap style="margin-bottom:8px">{U.legend([(T("centre ring"), C["glow"], 3, False), (T("wall ring"), C["hot"], 2, False), (T("1D model"), C["cool"], 2, True)])}</div>'
                  + svg)
-
-# ================================================================================================ 3D view
-elif page == "3D view":
-    runs = stored_2d()
-    L, R_ = st.columns([1, 2.3], gap="large")
-    with L:
-        heading(T("The furnace<br>in 3D"), 88)
-        lede(T("The 2D ring results turned around the furnace axis, with a quarter cut away to show the inside. "
-               "Drag to turn it, scroll to zoom, double-click to reset."))
-        show(U.src(T("A picture of the 2D model, not a 3D model: every ring has one value all the way round "
-                     "(axisymmetric), so turning the r–z result around the axis adds no new physics.")))
-        opts = list(BURDEN_SHORT) + (["live"] if st.session_state.get("r2") is not None else [])
-        ch = st.radio(T("Case (blast 1366 K unless computed)"), opts, key="bk3d",
-                      format_func=lambda k: T("Last computed 2D run") if k == "live" else f"{T(BURDEN_SHORT[k])} ({T(BURDEN_NOTE[k])})")
-        fld = seg(T("On the cut faces"), ["layers"] + list(U.FIELDS), "layers", "fld3d",
-                  fmt=lambda k: T("Layers") if k == "layers" else T(U.FIELDS[k][1]))
-        shells = st.toggle(T("Cohesive zone shells"), value=True, key="cz3d")
-        if shells:
-            show(U.src(T("Upper shell: ore starts to soften (1200 °C). Lower shell: ore melts (1400 °C). "
-                         "From the cohesive-zone depth of each ring.")))
-        if fld == "layers":
-            show('<div style="margin-top:14px">' + "".join(
-                f'<div style="display:flex;align-items:center;gap:10px;margin-bottom:9px"><i style="width:22px;height:12px;'
-                f'background:{c};display:inline-block"></i><span style="font-size:13.5px">{n}</span></div>'
-                for c, n in [("#8a3d1f", T("Ore layer (sinter)")), ("#2b2523", T("Coke layer")), ("#6b5a50", T("Dripping zone")),
-                             (C["hot"], T("Softened ore, cohesive zone"))]) + "</div>")
-    with R_:
-        if ch == "live":
-            dref = st.session_state["r2"]; f3 = dref.get("_fine")
-        else:
-            dref = runs[f"{ch}_1366"]; f3 = fine_field(ch, 1366)
-        bar = "" if fld == "layers" else T(U.FIELDS[fld][0]) + (f", {U.FIELDS[fld][5]}" if U.FIELDS[fld][5] else "")
-        fig = V3.figure(dref, f3, fld, shells,
-                        labels=dict(bar=bar, sl=T("stock line"), tl=T("tuyere level"), belly=T("belly"), cz=T("cohesive zone")))
-        st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
-        show(U.src(T("Same numbers as the 2D furnace page. Between the ring centres the fields are interpolated for the "
-                     "picture.")))
 
 # ================================================================================================ Gas flow
 elif page == "Gas flow":
