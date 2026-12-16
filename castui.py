@@ -103,6 +103,45 @@ def furnace_rings(z, R, xe, F, key, tsol=None, pxm=50, shell_lw=3.2, contours=Tr
     return _png(fig)
 
 
+BANDS = [  # gas-temperature bands for the "colour bands" view: (low °C, high °C, colour)
+    (-1e9, 400.0, "#3b1466"), (400.0, 600.0, "#6a1f8f"), (600.0, 800.0, "#a52d96"), (800.0, 1000.0, "#e0458a"),
+    (1000.0, 1200.0, "#ff7058"), (1200.0, 1400.0, "#ffa64a"), (1400.0, 1e9, "#ffe08a")]
+
+
+def band_name(lo, hi):
+    return f"< {hi:.0f} °C" if lo < -1e8 else (f"> {lo:.0f} °C" if hi > 1e8 else f"{lo:.0f}–{hi:.0f} °C")
+
+
+def furnace_bands(z, R, xe, F, pxm=50, shell_lw=3.2):
+    """PNG (base64) of a ring field (°C) drawn as solid colour bands, one per BANDS interval."""
+    geo = Geo(z, R)
+    x, zz, G = _ring_grid(geo, xe, F)
+    fig, ax = _canvas(geo, pxm)
+    lev = [BANDS[0][0]] + [b[1] for b in BANDS]
+    lev[0], lev[-1] = min(np.nanmin(G), 0.0) - 1.0, max(np.nanmax(G), 3000.0) + 1.0
+    ax.contourf(x, zz, G, levels=lev, colors=[b[2] for b in BANDS])
+    _shell(ax, geo, shell_lw)
+    return _png(fig)
+
+
+def band_labels(z, Fc):
+    """(depth of the band's middle on the axis, name) for each band the centre ring passes through for ≥ 0.6 m."""
+    z = np.asarray(z, float); Fc = np.asarray(Fc, float)
+    zz = np.linspace(z.min(), z.max(), 600); f = np.interp(zz, z, Fc)
+    out = []
+    for lo, hi, col in BANDS:
+        m = (f >= lo) & (f < hi)
+        if m.any() and (zz[m].max() - zz[m].min()) >= 0.6:
+            out.append((float(np.median(zz[m])), band_name(lo, hi), col))
+    return out
+
+
+def bands_key(width=430, label="Gas temperature"):
+    sw = "".join(f'<span style="white-space:nowrap;margin-right:10px"><i style="display:inline-block;width:14px;height:10px;'
+                 f'background:{c};margin-right:5px;vertical-align:-1px"></i>{band_name(lo, hi)}</span>' for lo, hi, c in BANDS)
+    return f'<div class=cap style="width:{width}px">{label}<div style="margin-top:4px;line-height:1.7">{sw}</div></div>'
+
+
 def furnace_column(zg, Dg, z, F, key="T", pxm=50):
     """PNG of a 1D profile F(z) filled across the furnace (radially uniform). zg, Dg: outline depths/diameters."""
     geo = Geo(zg, np.asarray(Dg) / 2)

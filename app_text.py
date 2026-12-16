@@ -461,4 +461,6 @@ ZH = {
     'solution loss starts: C + CO₂ → 2CO': '碳溶反应开始：C + CO₂ → 2CO',
     'cohesive zone: ore softens (1200 °C) and melts (1400 °C)': '软熔带：矿石软化（1200 °C）并熔化（1400 °C）',
     'from {a} m': '自 {a} m 起',
+    'Colour bands': '色带',
+    'Gas temperature bands': '煤气温度色带',
 }

@@ -215,6 +215,16 @@ def heikkila_curves():
     return dict(tm=tm, model=model, t=D["t"], exp=D["data"], rms=rms)
 
 
+@st.cache_data(show_spinner=False, max_entries=60)
+def pic_bands(z, R, xe, F, pxm=50):
+    return U.furnace_bands(z, R, xe, F, pxm=pxm, shell_lw=3.2 if pxm >= 30 else 1.6)
+
+
+def band_pic(d, pxm=50):
+    A = lambda k: np.asarray(d[k], float)
+    return pic_bands(A("z"), A("R"), A("xe"), A("T"), pxm)
+
+
 def ring_pic(d, key, pxm=50, contours=True):
     A = lambda k: np.asarray(d[k], float)
     return pic_rings(A("z"), A("R"), A("xe"), A(key), key, A("t") if contours else None, pxm)
@@ -612,17 +622,18 @@ elif page == "2D furnace":
             else:
                 f = d["_fine"]; tag = "live" + label
         if d is not None:
-            opts = ["move"] + list(U.FIELDS)
+            opts = ["move", "bands"] + list(U.FIELDS)
             cur = st.session_state.get("fld2", "move")
             thumbs = "".join(
                 f'<div style="width:56px;text-align:center"><div style="padding:3px;border:1.5px solid '
                 f'{C["glow"] if k == cur else C["rule"]};border-radius:3px">'
-                f'<img src="data:image/png;base64,{(pic_fine(tag, f, np.asarray(d["z"]), np.asarray(d["R"]))["layers_plain"] if k == "move" else ring_pic(d, k, 12))}" '
+                f'<img src="data:image/png;base64,{(pic_fine(tag, f, np.asarray(d["z"]), np.asarray(d["R"]))["layers_plain"] if k == "move" else (band_pic(d, 12) if k == "bands" else ring_pic(d, k, 12)))}" '
                 f'style="height:100px;width:48px;object-fit:cover;display:block;margin:auto"></div></div>' for k in opts if (k != "move" or f is not None))
             show(f'<div class=cap style="margin:18px 0 8px">{T("Show inside the furnace")}</div>'
                  f'<div style="display:flex;gap:8px">{thumbs}</div>')
-            field = seg(T("Field"), opts if f is not None else list(U.FIELDS), "move" if f is not None else "T", "fld2",
-                        fmt=lambda k: T("Moving") if k == "move" else T(U.FIELDS[k][1]), visible=False)
+            field = seg(T("Field"), opts if f is not None else ["bands"] + list(U.FIELDS), "move" if f is not None else "T", "fld2",
+                        fmt=lambda k: T("Moving") if k == "move" else (T("Colour bands") if k == "bands" else T(U.FIELDS[k][1])),
+                        visible=False)
             lay = st.segmented_control(T("Draw on top"), ["cz", "sizes", "iso"], default=["cz"], key="ov2",
                                        selection_mode="multi",
                                        format_func=lambda k: {"cz": T("Cohesive zone"), "sizes": T("Sizes"),
@@ -677,9 +688,16 @@ elif page == "2D furnace":
                         f'<span>{sw("linear-gradient(90deg,#5e2716,#94583a,#c4c9cc)")}{T("ore, by reduction")}</span>'
                         f'<span>{sw("#2a2320", "outline:1px solid #4a3f39;")}{T("coke")}</span>'
                         f'<span>{sw("linear-gradient(90deg,#4f6378,#fff3c4,#ffc75a)")}{T("gas, by temperature")}</span></div>')
+            elif field == "bands":
+                key_ = U.bands_key(430, T("Gas temperature bands"))
             else:
                 key_ = U.colour_key(field, 300, T(U.FIELDS[field][0]))
-            inner = (band + ovl + zones(P)
+            blab = ("".join(at(P.cx - 70, P.y(zm) - 9, f'<div style="width:140px;text-align:center;font-weight:600;font-size:13px;'
+                                                      f'color:{"#1b130e" if lo_i >= 4 else "#fff"}">{nm}</div>')
+                            for lo_i, (zm, nm, _) in [(next(i for i, b in enumerate(U.BANDS) if b[2] == cc), (zm, nm, cc))
+                                                     for zm, nm, cc in U.band_labels(d["z"], np.asarray(d["T"])[0])])
+                    if field == "bands" else "")
+            inner = (band + ovl + blab + zones(P)
                      + tick(P.xr(0.2) + 60, P.y(0.2), 60)
                      + at(X, P.y(0.2) - 30, read(T("Top gas, mixed"), f"{d['Ttop_mix']:.0f} °C",
                                                  T("{d} °C cooler than the 1D model" if dT < 0 else "{d} °C hotter than the 1D model",
@@ -692,11 +710,12 @@ elif page == "2D furnace":
                                                                 T("below the stock line at the centre, {w} m at the wall", w=f"{cz5:.1f}"),
                                                                 color=C["hot"]), 360)
                      + at(P.l - 40, P.y(g.Z1) + 14, key_)
-                     + at(P.l - 40, P.y(g.Z1) + (50 if field == "move" else 76), f'<div class=cap>{label}</div>', 560))
+                     + at(P.l - 40, P.y(g.Z1) + {"move": 50, "bands": 104}.get(field, 76), f'<div class=cap>{label}</div>', 560))
             if field == "move":
                 show_stage(880, P.y(g.Z1) + 96, inner, moving(P, anim_data(tag, d, f), "fz2", (P.l + 420, P.y(g.Z1) + 12)))
             else:
-                show_stage(880, P.y(g.Z1) + 96, P.img(ring_pic(d, field, contours="cz" in lay)) + inner)
+                pic_ = band_pic(d) if field == "bands" else ring_pic(d, field, contours="cz" in lay)
+                show_stage(880, P.y(g.Z1) + (124 if field == "bands" else 96), P.img(pic_) + inner)
         # ---------------- ring by ring
         sec(T("Ring by ring"), T("Ring 1 is the centre, ring 6 the wall. Equal-area rings; the burden, voidage and gas "
                                  "share come out of the 2D model."))
