@@ -188,7 +188,7 @@ def pic_rings(z, R, xe, F, key, tsol, pxm=50):
 
 @st.cache_data(show_spinner=False, max_entries=50)
 def pic_column(zg, Dg, z, F):
-    return U.furnace_column(zg, Dg, z, F, "T")
+    return U.furnace_column_bands(zg, Dg, z, F)
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -223,6 +223,14 @@ def pic_bands(z, R, xe, F, pxm=50):
 def band_pic(d, pxm=50):
     A = lambda k: np.asarray(d[k], float)
     return pic_bands(A("z"), A("R"), A("xe"), A("T"), pxm)
+
+
+def band_label_html(P, z, Tc):
+    """Band names written in the middle of each band on the furnace axis (dark text on the light bands)."""
+    light = {b[2] for b in U.BANDS[4:]}
+    return "".join(at(P.cx - 70, P.y(zm) - 9, f'<div style="width:140px;text-align:center;font-weight:600;font-size:13px;'
+                                              f'color:{"#1b130e" if cc in light else "#fff"}">{nm}</div>')
+                   for zm, nm, cc in U.band_labels(z, Tc))
 
 
 def ring_pic(d, key, pxm=50, contours=True):
@@ -410,6 +418,7 @@ if page == "Overview":
             h3 = A3.html(anim3d_data("kuwabara_1366", d, f0), U.css(), dict(
                 pause=T("Pause"), play=T("Play"), colour=T("Gas colour"), co=T("CO used"), T=T("Temperature"),
                 lT=T("Gas temperature"), lC=T("CO turned into CO₂"),
+                inside=T("Inside"), bands=T("Colour bands"), layers=T("Layers"), bandsT=T("Gas temperature bands"),
                 hint=T("Drag to turn, scroll to zoom. Furnace A: the 2D result turned around the axis, a quarter cut away. "
                        "The motion is added to the steady-state result.")), 860)
             if hasattr(st, "iframe"):
@@ -518,12 +527,14 @@ elif page == "1D run":
                        f'{(f"{a:.1f}–{b:.1f} m" if b is not None else T("from {a} m", a=f"{a:.1f}"))} · {ZTXT[k]}</div>'
                        for k, (a, b) in ZN.items())
         inner = (top_row + depth + P.img(pic_column(r1["zg"], r1["Dg"], z, r1["T"] - 273.15))
+                 + band_label_html(P, z, r1["T"] - 273.15)
+                 + at(P.l - 40, P.y(g.Z1) + 58, U.bands_key(300, T("Gas temperature bands")))
                  + at(P.l + P.w + 26, P.y(0) - 46, f'<div style="display:flex;gap:22px">{charts}</div>')
                  + (at(P.l + P.w + 26, P.y(g.Z1) + 58, f'<div class=cap style="font-size:13px;line-height:1.45">{zleg}</div>', 540)
                     if zleg else "")
                  + at(P.l, P.y(g.Z1) + 30, '<div class=cap>' + T("{f}, stage {s}, {c} · colour: gas temperature",
                       f=fu_lab, s=k_[1], c=T("converged") if r1["converged"] else T("NOT converged")) + '</div>'))
-        show(U.stage(880, P.y(g.Z1) + 66 + 21 * len(ZN), inner))
+        show(U.stage(880, P.y(g.Z1) + max(66 + 21 * len(ZN), 140), inner))
         df = pd.DataFrame({k: r1[k] for k in ("z", "T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b")})
         for k_r, v_r in r1["R"].items():
             df[k_r] = v_r
@@ -623,7 +634,7 @@ elif page == "2D furnace":
                 f = d["_fine"]; tag = "live" + label
         if d is not None:
             opts = ["move", "bands"] + list(U.FIELDS)
-            cur = st.session_state.get("fld2", "move")
+            cur = st.session_state.get("fld2", "bands")
             thumbs = "".join(
                 f'<div style="width:56px;text-align:center"><div style="padding:3px;border:1.5px solid '
                 f'{C["glow"] if k == cur else C["rule"]};border-radius:3px">'
@@ -631,7 +642,7 @@ elif page == "2D furnace":
                 f'style="height:100px;width:48px;object-fit:cover;display:block;margin:auto"></div></div>' for k in opts if (k != "move" or f is not None))
             show(f'<div class=cap style="margin:18px 0 8px">{T("Show inside the furnace")}</div>'
                  f'<div style="display:flex;gap:8px">{thumbs}</div>')
-            field = seg(T("Field"), opts if f is not None else ["bands"] + list(U.FIELDS), "move" if f is not None else "T", "fld2",
+            field = seg(T("Field"), opts if f is not None else ["bands"] + list(U.FIELDS), "bands", "fld2",
                         fmt=lambda k: T("Moving") if k == "move" else (T("Colour bands") if k == "bands" else T(U.FIELDS[k][1])),
                         visible=False)
             lay = st.segmented_control(T("Draw on top"), ["cz", "sizes", "iso"], default=["cz"], key="ov2",
@@ -692,11 +703,7 @@ elif page == "2D furnace":
                 key_ = U.bands_key(430, T("Gas temperature bands"))
             else:
                 key_ = U.colour_key(field, 300, T(U.FIELDS[field][0]))
-            blab = ("".join(at(P.cx - 70, P.y(zm) - 9, f'<div style="width:140px;text-align:center;font-weight:600;font-size:13px;'
-                                                      f'color:{"#1b130e" if lo_i >= 4 else "#fff"}">{nm}</div>')
-                            for lo_i, (zm, nm, _) in [(next(i for i, b in enumerate(U.BANDS) if b[2] == cc), (zm, nm, cc))
-                                                     for zm, nm, cc in U.band_labels(d["z"], np.asarray(d["T"])[0])])
-                    if field == "bands" else "")
+            blab = band_label_html(P, d["z"], np.asarray(d["T"])[0]) if field == "bands" else ""
             inner = (band + ovl + blab + zones(P)
                      + tick(P.xr(0.2) + 60, P.y(0.2), 60)
                      + at(X, P.y(0.2) - 30, read(T("Top gas, mixed"), f"{d['Ttop_mix']:.0f} °C",
@@ -810,7 +817,8 @@ elif page == "AI surrogate":
         show(U.src(T("Trained {a}–{b} Nm³/min.", a=f"{rg['Fb'][0]:.0f}", b=f"{rg['Fb'][1]:.0f}")))
         o2x = st.slider(T("O₂ enrichment (%)"), 0.0, 4.0, 0.0, 0.1)
         show(U.src(T("Trained {a}–{b} %. Outside the trained box the AI is not reliable.", a=f"{100 * rg['o2'][0]:g}", b=f"{100 * rg['o2'][1]:g}")))
-        field = seg(T("Show inside the furnace"), list(U.FIELDS), "T", "fld5", fmt=lambda k: T(U.FIELDS[k][1]))
+        field = seg(T("Show inside the furnace"), ["bands"] + list(U.FIELDS), "bands", "fld5",
+                    fmt=lambda k: T("Colour bands") if k == "bands" else T(U.FIELDS[k][1]))
         show('<div class=cap style="margin-top:10px">' + T(
             "Mean error on 10 unseen 2D runs: top gas ±{a} °C, η<sub>CO</sub> ±{b}, cohesive zone ±{c} m, ΔP ±{d} kPa.",
             a=f'{e["Ttop_mix"]["mae"]:.1f}', b=f'{e["eta"]["mae"]:.4f}', c=f'{e["cz0"]["mae"]:.1f}', d=f'{e["dP"]["mae"]:.1f}') + '</div>')
@@ -834,7 +842,8 @@ elif page == "AI surrogate":
         c2, _, _ = U.line_chart(420, 160, [(angles, dP_s, C["cool"], 2.2, False)], xr=(21.5, 33), ylab="ΔP, kPa",
                                 xticks=[])
         X = P.l + P.w + 100
-        inner = (P.img(ring_pic(dd, field)) + zones(P)
+        inner = (P.img(band_pic(dd) if field == "bands" else ring_pic(dd, field)) + zones(P)
+                 + (band_label_html(P, dd["z"], np.asarray(dd["T"])[0]) if field == "bands" else "")
                  + at(X, 0, '<div style="display:flex;gap:30px">' + read(T("Top gas"), f"{p['Ttop_mix']:.0f} °C", small=True)
                       + read("η<sub>CO</sub>", f"{p['eta']:.3f}", small=True) + read("ΔP", f"{p['dP']:.0f} kPa", small=True)
                       + "</div>")
@@ -843,7 +852,8 @@ elif page == "AI surrogate":
                  + at(X, 230, f'<div style="font-weight:600;font-size:16px">{T("Best burden distribution for this blast")}</div>'
                       f'<div class=cap style="margin:4px 0 10px">{T("{n} ore angles checked by the AI. Confirm the best one with the 2D model.", n=len(angles))}'
                       f'</div>{c1}{c2}', 440)
-                 + at(P.l - 40, P.y(g.Z1) + 10, U.colour_key(field, 300, T(U.FIELDS[field][0]))))
+                 + at(P.l - 40, P.y(g.Z1) + 10, U.bands_key(430, T("Gas temperature bands")) if field == "bands"
+                      else U.colour_key(field, 300, T(U.FIELDS[field][0]))))
         show(U.stage(880, P.y(g.Z1) + 96, inner))
         b1, b2 = st.columns([1, 1.6])
         chk = b1.button(T("Check {a}° with the 2D model", a=f"{best:.1f}"), type="primary")

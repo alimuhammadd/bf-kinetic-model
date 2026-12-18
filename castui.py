@@ -142,6 +142,21 @@ def bands_key(width=430, label="Gas temperature"):
     return f'<div class=cap style="width:{width}px">{label}<div style="margin-top:4px;line-height:1.7">{sw}</div></div>'
 
 
+def furnace_column_bands(zg, Dg, z, F, pxm=50):
+    """PNG of a 1D temperature profile F(z) (°C) drawn as flat colour bands across the furnace."""
+    geo = Geo(zg, np.asarray(Dg) / 2)
+    Rm = geo.R.max()
+    x = np.linspace(-Rm, Rm, 121); zz = np.linspace(geo.z.min(), geo.z.max(), 400)
+    Ri = np.interp(zz, geo.z, geo.R)
+    G = np.repeat(np.interp(zz, z, F)[:, None], len(x), 1)
+    G[np.abs(x)[None, :] > Ri[:, None]] = np.nan
+    fig, ax = _canvas(geo, pxm)
+    lev = [min(np.nanmin(G), 0.0) - 1.0] + [b[1] for b in BANDS[:-1]] + [max(np.nanmax(G), 3000.0) + 1.0]
+    ax.contourf(x, zz, G, levels=lev, colors=[b[2] for b in BANDS])
+    _shell(ax, geo)
+    return _png(fig)
+
+
 def furnace_column(zg, Dg, z, F, key="T", pxm=50):
     """PNG of a 1D profile F(z) filled across the furnace (radially uniform). zg, Dg: outline depths/diameters."""
     geo = Geo(zg, np.asarray(Dg) / 2)

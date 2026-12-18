@@ -463,4 +463,5 @@ ZH = {
     'from {a} m': '自 {a} m 起',
     'Colour bands': '色带',
     'Gas temperature bands': '煤气温度色带',
+    'Inside': '炉内显示',
 }

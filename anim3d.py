@@ -58,7 +58,9 @@ const H = D.H, zg = D.zg, Rg = D.Rg, nring = D.xm.length, nzr = zg.length, Rmax 
 // ---------- burden texture (half section r >= 0, row 0 = stock line)
 const k = O.k, TW = Math.ceil(Rmax * k) + 2, TH = Math.ceil(H * k) + 2, N = TW * TH;
 const PH = new Float32Array(N), SW = new Float32Array(N), INS = new Uint8Array(N), BEL = new Uint8Array(N);
-const OC = new Float32Array(N*3), CC = new Float32Array(N*3), SC = new Float32Array(N*3);
+const OC = new Float32Array(N*3), CC = new Float32Array(N*3), SC = new Float32Array(N*3), BC = new Uint8Array(N*3);
+const BANDS = O.bands.map(b => [b[0], b[1], hex(b[2])]);
+function bandCol(tc){ for (const b of BANDS) if (tc >= b[0] && tc < b[1]) return b[2]; return BANDS[BANDS.length-1][2]; }
 for (let iy = 0; iy < TH; iy++){
   const z = (iy + 0.5) / k; if (z > H) continue;
   const Rz = interp(z, zg, Rg), fsz = [], tz = [];
@@ -67,6 +69,7 @@ for (let iy = 0; iy < TH; iy++){
     const r = (ix + 0.5) / k; if (r > Rz) continue;
     const n = iy * TW + ix; INS[n] = 1;
     PH[n] = bil(D.phi, z, r); SW[n] = Math.min(bil(D.soft, z, r) * 2.5, 1);
+    { const bcol = bandCol(bil(D.Tg, z, r) - 273.15); BC[n*3] = bcol[0]*255; BC[n*3+1] = bcol[1]*255; BC[n*3+2] = bcol[2]*255; }
     BEL[n] = z > interp(r, D.rc, D.zmelt) ? 1 : 0;
     const x = Math.min(r / Rz, 1), fs = interp(x, D.xm, fsz), ts = interp(x, D.xm, tz);
     const glow = Math.pow(Math.min(Math.max((ts - 420) / 1100, 0), 1), 1.4);
@@ -86,8 +89,15 @@ const NOI = new Float32Array(256*256);
     NOI[y*256+x] = a / 9 - 0.5; } }
 const cv = document.createElement('canvas'); cv.width = TW; cv.height = TH;
 const cx = cv.getContext('2d'), img = cx.createImageData(TW, TH);
+let look = O.look || 'bands', drawn = false;
 function burden(t){
   const px = img.data, sp = D.speed * t, e = 0.12;
+  if (look === 'bands'){
+    if (drawn) return;
+    for (let n = 0; n < N; n++){ const o = n * 4; if (!INS[n]){ px[o+3] = 0; continue; }
+      px[o] = BC[n*3]; px[o+1] = BC[n*3+1]; px[o+2] = BC[n*3+2]; px[o+3] = 255; }
+    cx.putImageData(img, 0, 0); drawn = true; tex.needsUpdate = true; return;
+  }
   for (let n = 0; n < N; n++){
     const o = n * 4; if (!INS[n]){ px[o+3] = 0; continue; }
     const ix = n % TW, ph = PH[n] - sp; let u = ph % 2; if (u < 0) u += 2;
@@ -213,6 +223,11 @@ function legend(){
 bp.onclick = () => { paused = !paused; bp.textContent = paused ? O.play : O.pause; };
 bp.textContent = paused ? O.play : O.pause;
 bt.onclick = () => { mode = 'T'; legend(); tracers(); };
+const bb = document.getElementById('b3b'), bl = document.getElementById('b3l'), bk = document.getElementById('k3b');
+function lookUI(){ bb.classList.toggle('on', look === 'bands'); bl.classList.toggle('on', look === 'layers'); bk.style.display = look === 'bands' ? 'block' : 'none'; }
+bb.onclick = () => { look = 'bands'; drawn = false; burden(t); tex.needsUpdate = true; lookUI(); };
+bl.onclick = () => { look = 'layers'; burden(t); tex.needsUpdate = true; lookUI(); };
+lookUI();
 bc.onclick = () => { mode = 'co'; legend(); tracers(); };
 legend();
 function size(){ const w = wrap.clientWidth, h = wrap.clientHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -222,7 +237,7 @@ let t = 0, last = null;
 burden(0); tex.needsUpdate = true; tracers();
 function frame(ts){
   const dt = last === null ? 0 : Math.min((ts - last) / 1000, 0.05); last = ts;
-  if (!paused && dt > 0){ t += dt; stepT(dt); burden(t); tex.needsUpdate = true; tracers(); }
+  if (!paused && dt > 0){ t += dt; stepT(dt); if (look !== 'bands'){ burden(t); tex.needsUpdate = true; } tracers(); }
   ctl.update(); renderer.render(scene, cam);
   requestAnimationFrame(frame);
 }
@@ -233,14 +248,24 @@ requestAnimationFrame(frame);
 
 def html(data, css, labels, height=880):
     """Whole HTML document for st.iframe: the 3D stage, its buttons and legend, three.js inline."""
-    opt = dict(k=36, pause=labels.get("pause", "Pause"), play=labels.get("play", "Play"),
+    from castui import BANDS, band_name
+    opt = dict(k=36, look=labels.get("look", "bands"),
+               bands=[[max(lo, -1e6), min(hi, 1e6), c] for lo, hi, c in BANDS],
+               pause=labels.get("pause", "Pause"), play=labels.get("play", "Play"),
                lT=labels.get("lT", "Gas temperature"), lC=labels.get("lC", "CO turned into CO2"))
     ui = (f'<div id="w3" style="position:absolute;inset:0"></div>'
           '<div style="position:absolute;left:14px;top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
           f'<button id="b3p" class="abtn" style="position:static">{opt["pause"]}</button>'
           f'<span class=g3>{labels.get("colour", "Gas colour")}</span>'
           f'<button id="b3c" class="abtn tg" style="position:static">{labels.get("co", "CO used")}</button>'
-          f'<button id="b3t" class="abtn tg" style="position:static">{labels.get("T", "Temperature")}</button></div>'
+          f'<button id="b3t" class="abtn tg" style="position:static">{labels.get("T", "Temperature")}</button>'
+          f'<span class=g3 style="margin-left:10px">{labels.get("inside", "Inside")}</span>'
+          f'<button id="b3b" class="abtn tg" style="position:static">{labels.get("bands", "Colour bands")}</button>'
+          f'<button id="b3l" class="abtn tg" style="position:static">{labels.get("layers", "Layers")}</button></div>'
+          '<div id="k3b" class=g3 style="position:absolute;left:14px;bottom:66px;width:250px;line-height:1.7;z-index:2;pointer-events:none">'
+          + labels.get("bandsT", "Gas temperature bands") + '<br>'
+          + "".join(f'<span style="white-space:nowrap;margin-right:8px"><i style="display:inline-block;width:12px;height:9px;'
+                    f'background:{c};margin-right:4px"></i>{band_name(lo, hi)}</span>' for lo, hi, c in BANDS) + '</div>'
           '<div style="position:absolute;left:14px;bottom:14px;width:250px">'
           '<div id="k3n" class=g3 style="margin-bottom:5px"></div><div id="k3" style="height:9px;border-radius:2px"></div>'
           '<div class=g3 style="display:flex;justify-content:space-between;margin-top:3px"><span id="k3l"></span><span id="k3r"></span></div></div>'
