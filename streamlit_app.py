@@ -27,6 +27,8 @@ import anim as AN
 import anim3d as A3
 import importlib
 import explain as EX
+import particle_anim as PA
+PA = importlib.reload(PA)
 EX = importlib.reload(EX)   # a running server picks up a changed explain.py without a restart
 import castui as U
 U = importlib.reload(U)       # same for the drawing helpers
@@ -539,6 +541,27 @@ elif page == "1D run":
         for k_r, v_r in r1["R"].items():
             df[k_r] = v_r
         st.download_button(T("Download the profiles (CSV)"), csv_bytes(df), "profiles_1d.csv", "text/csv")
+        sec(T("One ore particle on its way down"),
+            T("The unreacted shrinking-core model behind R1 (Muchi 1967): grey is the reduced shell, rust the core that "
+              "still holds its oxygen. Press Play or drag the slider; every number comes from this run."))
+        hp = PA.html(r1, U.css(), dict(
+            stock=T("stock line"), tuy=T("tuyeres"), core=T("core"), liquid=T("liquid iron"),
+            depth=T("Depth"), temp=T("Particle temperature"), fs=T("Oxygen removed, f_s"), co=T("CO in the gas around it"),
+            pause=T("Pause"), play=T("Play"), mini=T("Small furnace with a dot at the particle depth"),
+            big=T("Ore particle with its unreduced core"),
+            legend=T("Core radius = (1 − f_s)^(1/3) of the particle radius. Yellow arrows: CO diffusing in through the "
+                     "iron shell, which slows the reaction as it thickens."),
+            s1="Fe₂O₃ → Fe₃O₄", d1=T("The easy first step: hematite loses a ninth of its oxygen even at low temperature."),
+            s2="Fe₃O₄ → FeO", d2a=T("Thermal reserve zone: warm but not hot enough, so the core hardly shrinks."),
+            d2b=T("The furnace gets hot: the reaction front starts to move inward."),
+            s3="FeO → Fe", d3a=T("The iron shell grows. CO must diffuse through it, so the shell slows the reaction."),
+            d3b=T("Cohesive zone: the particle softens while the core shrinks fast."),
+            s4=T("Melted"), d4=T("Above 1400 °C the ore has melted; the last FeO reacts with coke and liquid iron drips "
+                                  "to the hearth.")), 440)
+        if hasattr(st, "iframe"):
+            st.iframe(hp, height=530)
+        else:
+            components.html(hp, height=530)
         explain_box(lambda: EX.run1d(T, r1, f'{fu_lab}, {k_[1]}, {T("Productivity") if r1["prod"] else T("Plant")}'), "xpl1")
     # ---------------- reaction rates and results table
     a, b = st.columns([1.45, 1], gap="large")
