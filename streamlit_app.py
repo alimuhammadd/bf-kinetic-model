@@ -439,6 +439,11 @@ elif page == "1D run":
     L, R_ = st.columns([1, 2.5], gap="large")
     with L:
         heading(T("Run the<br>1D model"), 84)
+        lay = seg(T("Layout"), ["split", "classic"], "split", "lay1",
+                  fmt=lambda k: T("Split screen") if k == "split" else T("Classic"))
+        if lay == "split":
+            show('<span id="stick1"></span><style>div[data-testid="stHorizontalBlock"]:has(#stick1) > div:first-child'
+                 '{position:sticky;top:12px;align-self:flex-start;max-height:calc(100vh - 24px);overflow-y:auto}</style>')
         furnace = seg(T("Furnace (Muchi 1967)"), ["A", "D", "My"], "A", "f1",
                       fmt=lambda v: T("My furnace") if v == "My" else v)
         mix, level3, level2 = None, False, False
@@ -538,7 +543,41 @@ elif page == "1D run":
                     if zleg else "")
                  + at(P.l, P.y(g.Z1) + 30, '<div class=cap>' + T("{f}, stage {s}, {c} · colour: gas temperature",
                       f=fu_lab, s=k_[1], c=T("converged") if r1["converged"] else T("NOT converged")) + '</div>'))
-        show(U.stage(880, P.y(g.Z1) + max(66 + 21 * len(ZN), 140), inner))
+        if lay == "split":
+            summ, rows_ = EX.split_1d(T, r1)
+            show('<div style="display:flex;gap:30px;flex-wrap:wrap;margin:4px 0 14px">' + "".join(rd) + "</div>"
+                 + f'<div style="background:#2e1f1a;border:1px solid #ff6b4a;border-radius:10px;padding:12px 16px;'
+                 f'margin-bottom:14px;font-size:15px"><b style="color:{C["hot"]}">{T("In one sentence:")}</b> {summ}</div>')
+            Hs = 330
+            sub = [U.depth_chart(250, Hs, H, z, [(r1["T"] - 273.15, C["glow"], 2.5, False), (r1["t"] - 273.15, C["txt"], 1.6, True)],
+                                 (0, 2200), T("Temperature, °C"), [(T("gas"), C["glow"], 3, False), (T("solid"), C["txt"], 2, True)],
+                                 bands=bands),
+                   U.depth_chart(250, Hs, H, z, [(r1["fs"], C["silver"], 2.5, False), (r1["fl"], C["cool"], 1.6, True)],
+                                 (0, 1), T("Reduction"), [(T("ore"), C["silver"], 3, False), (T("limestone"), C["cool"], 2, True)],
+                                 bands=bands),
+                   U.depth_chart(250, Hs, H, z, [(r1["x"], C["hot"], 2.5, False), (r1["y"], C["glow"], 1.8, True),
+                                                 (r1["w"], C["cool"], 1.6, False)], (0, 0.45), T("Gas composition"),
+                                 [("CO", C["hot"], 3, False), ("CO₂", C["glow"], 2, True), ("H₂", C["cool"], 2, False)],
+                                 bands=bands)]
+            for svg_, (txt_, facts_) in zip(sub, rows_):
+                ff = "".join(f'<div style="background:#2a221e;border-radius:8px;padding:8px 12px"><div class=cap>{a}</div>'
+                             f'<div style="font-weight:600;font-size:17px">{b}</div></div>' for a, b in facts_)
+                show(f'<div style="display:flex;flex-wrap:wrap;gap:26px;background:#1e1714;border-radius:12px;padding:16px 18px;'
+                     f'margin-bottom:14px"><div style="padding-left:30px">{svg_}</div><div style="flex:1 1 300px;min-width:0;'
+                     f'display:flex;flex-direction:column;gap:10px"><div style="font-weight:600;color:{C["hot"]};font-size:17px">'
+                     f'{T("What it shows")}</div><div style="font-size:15px;line-height:1.55">{txt_}</div>'
+                     f'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">{ff}</div></div></div>')
+            if zleg:
+                show(f'<div class=cap style="font-size:13px;line-height:1.45;margin:-4px 0 14px">{zleg}</div>')
+            sec(T("Inside the furnace"), T("The same run as gas-temperature bands, on the furnace's own shape."))
+            gp = U.Place(g, 44, 20, 560)
+            show(U.stage(880, gp.y(g.Z1) + 60, gp.img(pic_column(r1["zg"], r1["Dg"], z, r1["T"] - 273.15))
+                         + band_label_html(gp, z, r1["T"] - 273.15)
+                         + "".join(at(0, gp.y(zz) - 8, f'<div class=cap style="width:36px;text-align:right">{zz:.0f} m</div>')
+                                   for zz in np.arange(0, H + 0.01, 5))
+                         + at(gp.l + gp.w + 40, gp.y(0), U.bands_key(300, T("Gas temperature bands")))))
+        else:
+            show(U.stage(880, P.y(g.Z1) + max(66 + 21 * len(ZN), 140), inner))
         df = pd.DataFrame({k: r1[k] for k in ("z", "T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b")})
         for k_r, v_r in r1["R"].items():
             df[k_r] = v_r

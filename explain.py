@@ -492,3 +492,35 @@ def guide_cards(T, r):
         out += (f'<div class=gc style="--c:{col}"><h4><span class=n>{n}</span>{title}</h4><div class=r>{rng}</div>'
                 f'<p>{txt}</p><div class=eq>{eq}</div></div>')
     return out + '</div>'
+
+
+# ------------------------------------------------------------------------------------------------ 1D split screen
+def split_1d(T, r):
+    """One-line summary and, per chart, (what it shows, [(label, value)]); every number from this run."""
+    z = np.asarray(r["z"], float); Tg = np.asarray(r["T"], float) - 273.15; t = np.asarray(r["t"], float) - 273.15
+    fs = np.asarray(r["fs"], float); fl = np.asarray(r["fl"], float); x = np.asarray(r["x"], float); y = np.asarray(r["y"], float)
+    H = float(z[-1]); Z = zones_1d(r)
+    rz = Z.get("reserve"); z12 = _depth(z, t, 1200); im = int(np.argmax(x))
+    zr = rz[1] if rz else H / 2
+    summary = T("The burden heats from about {a} to {b} °C in the lower {c} m, where almost all the reactions happen; above "
+                "that the furnace is a long, quiet pre-heater.", a=f"{np.interp(zr, z, t):.0f}", b=f"{t[-1]:.0f}",
+                c=f"{H - zr:.0f}")
+    rows = [
+        (T("Gas (solid line) comes up hot from the tuyeres; the burden (dashed) goes down cold. Where both lines touch and "
+           "stand almost still is the thermal reserve zone; below it the burden heats fast."),
+         [(T("Gas leaves the top"), f"{Tg[0]:.0f} °C"), (T("Burden enters"), f"{t[0]:.0f} °C"),
+          (T("Thermal reserve zone"), f"{rz[0]:.1f}–{rz[1]:.1f} m" if rz else "–"),
+          (T("Ore softens (1200 °C)"), f"{z12:.1f} m" if z12 is not None else "–")]),
+        (T("The ore loses its oxygen in steps. Only {e} % is gone by the middle of the shaft; most of the reduction "
+           "happens in the hot lower part. Limestone breaks down in a narrow band.", e=f"{100 * np.interp(H / 2, z, fs):.0f}"),
+         [(T("Half reduced"), m1(_depth(z, fs, 0.5)) + " m"), (T("90 % reduced"), m1(_depth(z, fs, 0.9)) + " m"),
+          (T("Limestone"), f"{Z['lime'][0]:.1f}–{Z['lime'][1]:.1f} m" if "lime" in Z else "–"),
+          (T("At the tuyeres"), f"f<sub>s</sub> {fs[-1]:.3f}")]),
+        (T("CO₂ is almost zero near the tuyeres because the coke turns it back into CO. Going up, CO reduces the ore and "
+           "becomes CO₂, so CO falls and CO₂ rises toward the top."),
+         [(T("CO peak"), f"{x[im]:.3f} " + T("at") + f" {z[im]:.1f} m"),
+          (T("Solution loss from"), f"{Z['loss'][0]:.1f} m" if "loss" in Z else "–"),
+          (T("Top gas CO / CO₂"), f"{x[0]:.3f} / {y[0]:.3f}"),
+          (T("CO used, η<sub>CO</sub>"), f"{100 * y[0] / (x[0] + y[0]):.1f} %")]),
+    ]
+    return summary, rows
