@@ -7,8 +7,10 @@ Run from the project folder:   pip install -r requirements.txt
 Works offline once the packages are installed (fonts are in assets/fonts). English / Chinese: switch at the top right.
 The earlier plain layout is kept as streamlit_app_classic.py.
 """
+import hashlib
 import json
 import os
+import pickle
 import time
 from dataclasses import replace
 
@@ -38,6 +40,7 @@ import app_text; app_text = importlib.reload(app_text)
 ZH = app_text.ZH
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RUNS1D = os.path.join(HERE, "bfkin", "data", "runs1d")
 DATA = os.path.join(HERE, "bfkin", "data")
 st.set_page_config(page_title="BF kinetic model — furnace A", page_icon="🔥", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -165,6 +168,25 @@ def _pack(r, c, extra=None):
 
 @st.cache_data(show_spinner=False)
 def run_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False, level2=False):
+    """1D run; the standard cases are stored in bfkin/data/runs1d (made by tools/store_runs1d.py), so they open at
+    once even after the app has slept. Any other input is solved (a few seconds, plant mode)."""
+    key = repr((furnace, stage, float(Tb), float(Fb), float(o2), float(hum), bool(flame), mode, mix, bool(level3), bool(level2)))
+    fn = os.path.join(RUNS1D, hashlib.sha1(key.encode()).hexdigest()[:16] + ".pkl")
+    if os.path.exists(fn):
+        try:
+            with open(fn, "rb") as fh:
+                return pickle.load(fh)
+        except Exception:          # stored with another numpy version: solve instead
+            pass
+    out = _solve_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix, level3, level2)
+    if os.environ.get("BF_STORE_RUNS"):
+        os.makedirs(RUNS1D, exist_ok=True)
+        with open(fn, "wb") as fh:
+            pickle.dump(out, fh)
+    return out
+
+
+def _solve_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False, level2=False):
     t_start = time.time()
     c, info = case_1d(furnace, stage, Tb, Fb, o2, hum, flame, mix, level3, level2)
     fu = "A" if furnace == "My" else furnace
@@ -411,15 +433,10 @@ def burden_panel(sfx):
 # ================================================================================================ navigation
 if "page" not in st.session_state:
     st.session_state["page"] = "Overview"
-nav, note, layc, lang = st.columns([5, 1.5, 1.05, 0.75])
+nav, note, lang = st.columns([5, 1.7, 0.75])
 with lang:
     st.segmented_control("Language", ["EN", "中文"], default="EN", key="lang", label_visibility="collapsed")
-with layc:
-    st.segmented_control("Layout", ["split", "classic"], default="split", key="layout", label_visibility="collapsed",
-                         format_func=lambda k: T("Split") if k == "split" else T("Classic"),
-                         help=T("Split: inputs on the left, results and their explanation on the right. Classic: the "
-                                "earlier layout."))
-SPLIT = st.session_state.get("layout") != "classic"
+SPLIT = True    # split screen on every page (the earlier "classic" layout is in the Git history, before v-split)
 with nav:
     page = st.radio("Page", PAGES, key="page", horizontal=True, label_visibility="collapsed", format_func=T)
 if st.session_state.get("lang") == "中文":

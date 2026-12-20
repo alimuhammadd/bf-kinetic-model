@@ -1039,7 +1039,7 @@ class _MarchInfo:
         self.status, self.nfev = status, nfev
 
 
-def _march(rhs, y0, tau_end, pat, max_steps=4000, check_every=25, tol=1e-6):
+def _march(rhs, y0, tau_end, pat, max_steps=4000, check_every=25, tol=1e-6, dense_row=None):
     """BDF time marching of the pseudo-transient with a step budget and an early stop once the state no
     longer changes (|dY/dtau| < tol): returns the last accepted state (robust against step-size collapse)."""
     from scipy.integrate import BDF
@@ -1047,6 +1047,9 @@ def _march(rhs, y0, tau_end, pat, max_steps=4000, check_every=25, tol=1e-6):
     from scipy.integrate._ivp.bdf import group_columns
     groups = group_columns(pat)
     state = {"f": None}
+    # dense_row = (row, fn): one row that depends on many columns (ln U on all gas temperatures). It is left out of
+    # the sparsity pattern, so the columns can still be grouped (about 30 groups instead of ~290 function calls per
+    # Jacobian), and filled in afterwards from fn(y) -> (columns, values).
 
     def fvec(t, Y2):
         return np.column_stack([rhs(t, Y2[:, i]) for i in range(Y2.shape[1])])
@@ -1054,6 +1057,11 @@ def _march(rhs, y0, tau_end, pat, max_steps=4000, check_every=25, tol=1e-6):
     def jac(t, y):
         f = rhs(t, y)
         J, state["f"] = num_jac(fvec, t, y, f, 1e-6, state["f"], (pat, groups))
+        if dense_row is not None:
+            import scipy.sparse as sp
+            row, fn = dense_row
+            cols, vals = fn(y)
+            J = (J + sp.csc_matrix((vals, (np.full(len(cols), row), cols)), shape=J.shape)).tocsc()
         bad = ~np.isfinite(J.data)
         if bad.any():
             if DEBUG_NAN:
@@ -1211,10 +1219,24 @@ def solve_transient(c: Case1D, init: Result1D = None, nz=261, tau_end=120.0, c_g
     for a_ in range(NVt):          # pressure: weak global coupling ignored; bottom BC uses t[-1]
         pat[a_ * nz + nz - 1, 1 * nz + nz - 1] = True
     for j in range(nz):
-        pat[NY, j] = True
         pat[j, NY] = True
-    pat[NY, NY] = True
+    pat[NY, NY] = True              # row NY against the gas temperatures: analytic, see dlnU_dT
     pat = pat.tocsc()
+    w_tr = np.zeros(nz)             # trapezoid weights of the wall integral
+    w_tr[1:] += 0.5 * np.diff(z)
+    w_tr[:-1] += 0.5 * np.diff(z)
+
+    def dlnU_dT(ye):
+        """d(dlnU/dtau)/d(scaled T_j): the ln U row of the Jacobian, exact (the wall integral is linear in T)."""
+        if adiabatic:
+            return np.arange(nz), np.zeros(nz)
+        Uv = math.exp(min(max(ye[NY], -20.0), 8.0))
+        T = ye[:nz] * scale[0]
+        wall = trapz(np.pi * Dz * Uv * (T - c.T_we), z)
+        dl = KAPPA_U * (c.Q_wall_stack / max(wall, 1.0) - 1.0)
+        if wall <= 1.0 or abs(dl) >= 1.0:
+            return np.arange(nz), np.zeros(nz)
+        return np.arange(nz), -KAPPA_U * c.Q_wall_stack / wall ** 2 * np.pi * Dz * Uv * w_tr * scale[0]
 
     if adiabatic:
         U0 = 0.0
@@ -1224,7 +1246,7 @@ def solve_transient(c: Case1D, init: Result1D = None, nz=261, tau_end=120.0, c_g
     if wall_loops is None:
         wall_loops = 4 if comp_cs else 1
     for loop in range(wall_loops):
-        y, sol = _march(rhs, y, tau_end, pat)
+        y, sol = _march(rhs, y, tau_end, pat, dense_row=(NY, dlnU_dT))
         U[0] = 0.0 if adiabatic else math.exp(y[NY])
         if verbose:
             dres = np.max(np.abs(rhs(0, y)))
