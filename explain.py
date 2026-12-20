@@ -435,3 +435,60 @@ def equations(T):
            "R1, the reduction of the ore by CO: gas film, product layer and chemical reaction as resistances in series "
            "(unreacted-core model, Muchi 1967).")]
     return _wrap(T, read, [], qa)
+
+
+# ------------------------------------------------------------------------------------------------ 1D guide cards
+GUIDE_CSS = """<style>
+.gd{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin:6px 0 10px}
+.gc{background:#231d1b;border-radius:10px;padding:14px 16px;border-top:4px solid var(--c)}
+.gc .n{display:inline-flex;width:26px;height:26px;border-radius:13px;background:var(--c);color:#17120f;font-weight:700;
+ align-items:center;justify-content:center;margin-right:8px}
+.gc h4{margin:0;font-size:16.5px;display:flex;align-items:center;color:#efe6dc}
+.gc .r{color:#b5a798;font-size:13px;margin:6px 0 6px}.gc p{margin:0;font-size:14.5px;line-height:1.5;color:#efe6dc}
+.gc .eq{color:#ffc75a;font-size:14px;margin-top:8px}
+</style>"""
+
+
+def guide_cards(T, r):
+    """Five cards, top to bottom of the furnace, every number from this run (same zone rules as zones_1d)."""
+    z = np.asarray(r["z"], float); Tg = np.asarray(r["T"], float) - 273.15; t = np.asarray(r["t"], float) - 273.15
+    fs = np.asarray(r["fs"], float); H = float(z[-1]); Z = zones_1d(r)
+    at_ = lambda arr, zz: float(np.interp(zz, z, arr))
+    cards = []
+    r0 = Z.get("reserve", (2.0, None))[0]
+    cards.append(("#9db4c8", "1", T("Top: cold burden meets warm gas"),
+                  T("0–{a} m · burden {b} °C in, gas {c} °C out", a=f"{r0:.1f}", b=f"{t[0]:.0f}", c=f"{Tg[0]:.0f}"),
+                  T("The cold charge takes heat from the gas. The easy first step of reduction happens here: hematite "
+                    "becomes magnetite (f<sub>s</sub> = 0.111) by {d} m.", d=m1(_depth(z, fs, 0.111))),
+                  "3Fe₂O₃ + CO → 2Fe₃O₄ + CO₂"))
+    if "reserve" in Z:
+        a, b = Z["reserve"]
+        cards.append(("#7fc48d", "2", T("Thermal reserve zone"),
+                      T("{a}–{b} m · {c}–{d} °C", a=f"{a:.1f}", b=f"{b:.1f}", c=f"{at_(t, a):.0f}", d=f"{at_(t, b):.0f}"),
+                      T("Gas and burden are almost equally hot and little reacts, so the temperature hardly changes. By "
+                        "the middle of the shaft only {e} % of the ore's oxygen is gone.", e=f"{100 * at_(fs, H / 2):.0f}"),
+                      "Fe₃O₄ + CO → 3FeO + CO₂"))
+    if "lime" in Z or "loss" in Z:
+        a = min([v[0] for k, v in Z.items() if k in ("lime", "loss")]); b = Z["lime"][1] if "lime" in Z else a + 1
+        cards.append(("#f0a13a", "3", T("Hot reaction zone"),
+                      T("{a}–{b} m · {c}–{d} °C", a=f"{a:.1f}", b=f"{b:.1f}", c=f"{at_(t, a):.0f}", d=f"{at_(t, b):.0f}"),
+                      T("Limestone decomposes and the coke starts turning CO₂ back into CO, so the gas stays strong enough to "
+                        "take the last oxygen from FeO. Half of the ore's oxygen is gone at {h} m.", h=m1(_depth(z, fs, 0.5))),
+                      "CaCO₃ → CaO + CO₂ · C + CO₂ → 2CO · FeO + CO → Fe + CO₂"))
+    if "cohesive" in Z:
+        a, b = Z["cohesive"]
+        cards.append(("#ff6b4a", "4", T("Cohesive zone"),
+                      T("{a}–{b} m · 1200 → 1400 °C", a=f"{a:.1f}", b=f"{b:.1f}"),
+                      T("The ore turns sticky at 1200 °C and melts at 1400 °C. Gas squeezes through the coke layers between "
+                        "the softened ore; the rest of the FeO reacts with coke directly."),
+                      "FeO + C → Fe + CO"))
+    cards.append(("#ffd27a", "5", T("Tuyeres and hearth"),
+                  T("{a} m · gas {b} °C", a=f"{H:.1f}", b=f"{Tg[-1]:.0f}"),
+                  T("Hot blast burns coke in front of the tuyeres and makes the hot, CO-rich gas that drives everything "
+                    "above. Liquid iron and slag collect in the hearth; f<sub>s</sub> = {f} at the tuyeres.", f=f"{fs[-1]:.3f}"),
+                  "2C + O₂ → 2CO"))
+    out = GUIDE_CSS + '<div class=gd>'
+    for col, n, title, rng, txt, eq in cards:
+        out += (f'<div class=gc style="--c:{col}"><h4><span class=n>{n}</span>{title}</h4><div class=r>{rng}</div>'
+                f'<p>{txt}</p><div class=eq>{eq}</div></div>')
+    return out + '</div>'

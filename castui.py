@@ -567,3 +567,56 @@ div[data-testid="stRadio"].nav, .navwrap div[role="radiogroup"]{gap:30px!importa
 
 def svgfix(h):
     return re.sub(r'=([^\s"<>]+?)/>', r'=\1 />', h)
+
+
+def sankey(ins, outs, title_mid="Furnace", W=1100, unit="kg", note_gap="not accounted"):
+    """Mass-flow Sankey: ins / outs are lists of (label, value, colour). A gap band closes the smaller side."""
+    tin, tout = sum(v for _, v, _ in ins), sum(v for _, v, _ in outs)
+    outs = list(outs)
+    if tin - tout > 0.5:
+        outs.append((note_gap, tin - tout, "#5a4d45"))
+    elif tout - tin > 0.5:
+        ins = list(ins) + [(note_gap, tout - tin, "#5a4d45")]
+    tot = max(tin, tout); k = 460.0 / tot; GAP, SLOT = 16, 48
+
+    def stack(items):
+        out, y = [], 40.0
+        for it in items:
+            h = max(it[1] * k, 2.0); out.append((y, y + h)); y = max(y + h + GAP, y + SLOT)
+        return out
+    L, R = stack(ins), stack(outs)
+    hL = sum(max(v * k, 2) for _, v, _ in ins); hR = sum(max(v * k, 2) for _, v, _ in outs)
+    mid = (40 + max(L[-1][1], R[-1][1])) / 2
+    fy0, fy2 = mid - hL / 2, mid - hR / 2
+    xL, xF1, xF2, xR = 300, W / 2 - 40, W / 2 + 40, W - 300
+
+    def band(x1, a, b, x2, c, d, col):
+        xm = (x1 + x2) / 2
+        return (f'<path d="M{x1},{a:.1f} C{xm},{a:.1f} {xm},{c:.1f} {x2},{c:.1f} L{x2},{d:.1f} C{xm},{d:.1f} {xm},{b:.1f} '
+                f'{x1},{b:.1f} Z" fill="{col}" fill-opacity="0.55"></path>')
+    pct = lambda v: "<1" if 100 * v / tot < 0.5 else f"{100 * v / tot:.0f}"
+    num = lambda v: f"{v:,.0f}".replace(",", "\u2009")
+    s, y = [], fy0
+    for (n, v, col), (a, b) in zip(ins, L):
+        h = b - a; s.append(band(xL + 12, a, b, xF1, y, y + h, col))
+        s.append(f'<rect x="{xL}" y="{a:.1f}" width="12" height="{h:.1f}" fill="{col}"></rect>')
+        ty = (a + b) / 2
+        s.append(f'<text x="{xL - 12}" y="{ty - 3:.1f}" text-anchor="end" fill="{C["txt"]}" font-size="16" font-weight="600">{n}</text>')
+        s.append(f'<text x="{xL - 12}" y="{ty + 16:.1f}" text-anchor="end" fill="{C["dim"]}" font-size="14">{num(v)} {unit} · {pct(v)} %</text>')
+        y += h
+    y = fy2
+    for (n, v, col), (a, b) in zip(outs, R):
+        h = b - a; s.append(band(xF2, y, y + h, xR, a, b, col))
+        s.append(f'<rect x="{xR}" y="{a:.1f}" width="12" height="{h:.1f}" fill="{col}"></rect>')
+        ty = (a + b) / 2
+        s.append(f'<text x="{xR + 24}" y="{ty - 3:.1f}" fill="{C["txt"]}" font-size="16" font-weight="600">{n}</text>')
+        s.append(f'<text x="{xR + 24}" y="{ty + 16:.1f}" fill="{C["dim"]}" font-size="14">{num(v)} {unit} · {pct(v)} %</text>')
+        y += h
+    top, bot = min(fy0, fy2), max(fy0 + hL, fy2 + hR)
+    s.insert(0, f'<rect x="{xF1}" y="{top - 14:.1f}" width="{xF2 - xF1}" height="{bot - top + 28:.1f}" rx="10" fill="#3a2a22" '
+                f'stroke="#8c98a4" stroke-width="2"></rect>')
+    s.append(f'<text x="{(xF1 + xF2) / 2}" y="{top - 24:.1f}" text-anchor="middle" fill="{C["hot"]}" font-size="16" '
+             f'font-weight="600">{title_mid}</text>')
+    Hs = int(max(L[-1][1], R[-1][1]) + 30)
+    return (f'<svg viewBox="0 0 {W} {Hs}" width="100%" style="max-width:{W}px" role="img" '
+            f'aria-label="Sankey diagram of the furnace mass balance" font-family="Plex, sans-serif">' + "".join(s) + "</svg>")

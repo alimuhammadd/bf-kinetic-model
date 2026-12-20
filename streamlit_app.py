@@ -27,6 +27,7 @@ import anim as AN
 import anim3d as A3
 import importlib
 import explain as EX
+from bfkin import mass_flow as MF
 import particle_anim as PA
 PA = importlib.reload(PA)
 EX = importlib.reload(EX)   # a running server picks up a changed explain.py without a restart
@@ -149,6 +150,7 @@ def run_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False,
         ex = dict(Wp=b.W_hm / 1000.0, Cr=float(S.carbon_ratio(c, b.W_coke, b.C_coke, b.W_hm)), W_coke=float(b.W_coke),
                   W_hm=float(b.W_hm), prod=False)
     ex["bal"] = _plain(BAL.all_balances(cb, r, bb, Wc, bb.W_hm, fu))
+    ex["mass"] = _plain(MF.masses(cb, r, bb, Wc, bb.W_hm, fu))
     ex.update(iters=int(r.iterations), res=float(r.residual), secs=time.time() - t_start,
               mix=_plain(info) if info else None, T_melt=float(c.T_melt))
     out = _pack(r, c, ex)
@@ -541,6 +543,9 @@ elif page == "1D run":
         for k_r, v_r in r1["R"].items():
             df[k_r] = v_r
         st.download_button(T("Download the profiles (CSV)"), csv_bytes(df), "profiles_1d.csv", "text/csv")
+        sec(T("The furnace in five zones"),
+            T("A guide from the stock line to the tuyeres. The numbers match the zones marked on the charts above."))
+        show(EX.guide_cards(T, r1))
         sec(T("One ore particle on its way down"),
             T("The unreacted shrinking-core model behind R1 (Muchi 1967): grey is the reduced shell, rust the core that "
               "still holds its oxygen. Press Play or drag the slider; every number comes from this run."))
@@ -904,7 +909,8 @@ elif page == "AI surrogate":
 # ================================================================================================ Validation
 elif page == "Validation":
     heading(T("Model against<br>the papers"), 88)
-    part = seg(T("Paper"), ["Muchi 1967", "Yagi & Muchi 1970a", "Three stages", "Yagi & Muchi 1970b", "Ferrous materials"],
+    part = seg(T("Paper"), ["Muchi 1967", "Yagi & Muchi 1970a", "Three stages", "Yagi & Muchi 1970b", "More studies",
+                            "Ferrous materials"],
                "Yagi & Muchi 1970b", "vpart", fmt=T)
     if part == "Ferrous materials":
         sec(T("One particle of pellet, sinter and lump ore against Heikkilä et al."),
@@ -935,6 +941,80 @@ elif page == "Validation":
             "ahead, so the order there is not reproduced. At 700–800 °C the model passes the wüstite plateau (≈ 30 %) that "
             "the experiments stop at: the gas is close to the magnetite / wüstite boundary and the smoothed equilibrium "
             "of the model lets it go on.", p=f"{rm['P']:.1f}", s=f"{rm['S']:.1f}", l=f"{rm['L']:.1f}") + '</div>')
+    elif part == "More studies":
+        sec(T("Pre-reduced burden, Yagi &amp; Muchi (1970b) Fig. 11"),
+            T("Part of the ore charged already reduced (f<sub>s0</sub>). ξ<sub>p</sub>: rise of the production rate, "
+              "ζ<sub>c</sub>: coke saved, both in % of the standard case. Solid: this model (productivity mode); dashed: "
+              "the paper's Fig. 11, read from the figure. The model converged up to f<sub>s0</sub> = 0.4."))
+        fr = repro("fs0"); F11 = PD.FIG11_1970B
+        if fr:
+            w0, c0 = fr[0]["Wp"], fr[0]["Cr"]
+            mx = [r_["x"] for r_ in fr]
+            xi = [100 * (r_["Wp"] / w0 - 1) for r_ in fr]; ze = [100 * (1 - r_["Cr"] / c0) for r_ in fr]
+            svg, _, _ = U.line_chart(560, 280, [(mx, xi, C["hot"], 2.6, False), (F11["fs0"], F11["xi_p"], C["hot"], 1.6, True),
+                                                (mx, ze, C["cool"], 2.6, False), (F11["fs0"], F11["zeta_c"], C["cool"], 1.6, True)],
+                                     xr=(0, 1), yr=(0, 75), xlab=T("Pre-reduction fs0 of the charged ore"), ylab="%", dots=True)
+            show(svg + U.legend([(T("ξp, production rate"), C["hot"], 3, False), (T("ζc, coke saved"), C["cool"], 3, False),
+                                 (T("dashed: paper"), C["dim"], 2, True)]))
+            show('<div class=cap style="font-size:14px;max-width:1000px;margin-top:6px">' + T(
+                "At f<sub>s0</sub> = 0.2 the model gives ξ<sub>p</sub> {a} % and ζ<sub>c</sub> {b} % (paper 17 and 15 %); at 0.4 "
+                "{c} % and {d} % (paper 35 and 26 %). Same direction, smaller at low pre-reduction.",
+                a=f"{xi[1]:.1f}", b=f"{ze[1]:.1f}", c=f"{xi[2]:.1f}", d=f"{ze[2]:.1f}") + '</div>')
+        sec(T("Rate constants k₁ and k₂, Yagi &amp; Muchi (1970b) section VI"),
+            T("The paper tries several published rate constants and reports the trend in words (no figure values to "
+              "compare). Model: productivity mode, furnace A."))
+        k1r, k2r = repro("k1"), repro("k2")
+        cc1, cc2 = st.columns(2, gap="large")
+        if k1r:
+            with cc1:
+                ex_ = [r_["x"] for r_ in k1r]
+                sv, _, _ = U.line_chart(420, 220, [(ex_, [r_["Wp"] for r_ in k1r], C["hot"], 2.6, False)],
+                                        xlab=T("Activation energy of k₁ (kcal/mol), Eqs. 32–36"), ylab="Wp, t/h", dots=True)
+                show(sv + '<div class=cap style="font-size:14px;margin-top:6px">' + T(
+                    "Paper: a k₁ with a higher activation energy gives a higher W<sub>p</sub> and a lower C<sub>r</sub>. "
+                    "Model: W<sub>p</sub> {a} → {b} t/h, C<sub>r</sub> {c} → {d} kg C/t. Same direction, small effect.",
+                    a=f"{k1r[0]['Wp']:.1f}", b=f"{k1r[-1]['Wp']:.1f}", c=f"{k1r[0]['Cr']:.0f}", d=f"{k1r[-1]['Cr']:.0f}") + '</div>')
+        if k2r:
+            with cc2:
+                lx = [np.log10(r_["x"]) for r_ in k2r]
+                sv, _, _ = U.line_chart(420, 220, [(lx, [r_["Wp"] for r_ in k2r], C["cool"], 2.6, False)],
+                                        xlab=T("log₁₀ of the frequency factor of k₂ (E = 59 kcal/mol)"), ylab="Wp, t/h",
+                                        xticks=[11, 12, 13], dots=True)
+                show(sv + '<div class=cap style="font-size:14px;margin-top:6px">' + T(
+                    "Paper: k₂ from 10¹¹ to 10¹³ hardly changes the productivity. Model: W<sub>p</sub> {a} → {b} t/h "
+                    "({c} %), so the model is somewhat more sensitive to the solution-loss rate.",
+                    a=f"{k2r[0]['Wp']:.1f}", b=f"{k2r[-1]['Wp']:.1f}", c=f"{100 * (k2r[-1]['Wp'] / k2r[0]['Wp'] - 1):+.1f}") + '</div>')
+        sec(T("Silicon in the hot metal, Yagi &amp; Muchi (1970a) Fig. 1"),
+            T("Silica reduction (R8) from the melt-down level (20.5 m, 1673 K) to the tuyeres (23.0 m), for three melt "
+              "temperatures t₁ at the tuyeres. Lines: this model. Rings: the paper's values at the tuyere level, read from "
+              "Fig. 1."))
+        sir = repro("y70a_F1"); F1 = PD.FIG1_1970A
+        if sir:
+            cols3 = ["#cfd3d6", C["glow"], C["hot"]]
+            ser = []; rows_ = []; pts_ = []; ends_ = []
+            for (tk, v), col_ in zip(sorted(sir.items(), key=lambda kv: float(kv[0])), cols3):
+                ser.append((v["z"], v["Si"], col_, 2.6, False))
+                pv = F1[float(tk)]
+                pts_.append((v["z"][-1], pv["Si"], col_)); ends_.append(v["Si"][-1])
+                rows_.append((f"{float(tk):.0f} K", f'{v["Si"][-1]:.2f}', f'{pv["Si"]:.2f}', f'{v["f"][-1]:.3f}', f'{pv["f_Si"]:.3f}'))
+            sv, Xs, Ys = U.line_chart(520, 260, ser, xr=(0, 2.6), yr=(0, 1.0), xlab=T("Distance below the melt-down level (m)"),
+                                      ylab=T("Si in hot metal (%)"))
+            sv = sv.replace("</svg>", "".join(f'<circle cx="{Xs(a):.1f}" cy="{Ys(b):.1f}" r="6" fill="{C["slag"]}" stroke="{c_}" '
+                                              f'stroke-width="2.5" />' for a, b, c_ in pts_) + "</svg>")
+            tbl = U.table(["t₁", T("Si, model"), T("Si, paper"), T("f<sub>Si</sub>, model"), T("f<sub>Si</sub>, paper")], rows_)
+            ca, cb_ = st.columns([1.1, 1], gap="large")
+            with ca:
+                show(sv)
+            with cb_:
+                show(tbl + '<div class=cap style="font-size:14px;margin-top:10px">' + T(
+                    "The rise with the melt temperature matches the paper (×{a} from 1822 to 1922 K in the model, ×{b} in "
+                    "the paper), but the level is about twice the paper's. The reason has not been traced yet.",
+                    a=f"{ends_[-1] / ends_[0]:.2f}",
+                    b=f"{F1[1922.0]['Si'] / F1[1822.0]['Si']:.2f}") + '</div>')
+        sec(T("Not reproduced: Yagi &amp; Muchi (1970a) Figs. 2–3"),
+            T("The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42) and studies its effect. This model "
+              "computes η<sub>H2</sub> from the rates instead (about 0.24), so those two figures are not redrawn here; it is "
+              "also one reason the Table 2 values differ."))
     elif part == "Muchi 1967":
         sec(T("Profiles of furnaces A and D on Muchi (1967) Figs. 6 and 7"),
             T("Grey: the published figures. Colour: this model, stage 1967, same input data. About 30 s per furnace."))
@@ -1113,6 +1193,22 @@ elif page == "Balances":
                   "uncertainty of the heat balance for this case.")
     rows_html += ledger_row(T("Heat"), T("MJ/t pig, whole furnace"), h["supply"], dem, f"{100 * rem / h['supply_total']:.1f} %",
                             grey if rem >= 0 else amber, hnote)
+    if "mass" in rb:
+        mi, mo = rb["mass"]["inn"], rb["mass"]["out"]
+        sec(T("Mass in and out"), T("Per tonne of hot metal; the width of each band is its mass. Charge and slag: Muchi "
+                                    "(1967) Tables 3 and 5; coke, blast, oil, top gas and dust: this run."))
+        show(U.sankey([(T("Ferrous burden"), mi["ore"], "#c0602f"), (T("Hot blast"), mi["blast"], "#9db4c8"),
+                       (T("Coke"), mi["coke"], "#7a7a7a"), (T("Limestone"), mi["limestone"], "#d9d2c5"),
+                       (T("Oil"), mi["oil"], "#a5834a")],
+                      [(T("Top gas"), mo["top_gas"], "#7fa8c9"), (T("Hot metal"), mo["hot_metal"], "#ffc75a"),
+                       (T("Slag"), mo["slag"], "#b39a72"), (T("Dust"), mo["dust"], "#8a7a6e")],
+                      title_mid=T("Furnace"), note_gap=T("not accounted")))
+        tin, tout = sum(mi.values()), sum(mo.values())
+        show('<div class=cap style="font-size:14px;margin:4px 0 22px">' + T(
+            "In {a} kg, out {b} kg per tonne of hot metal: difference {c} %. {g} % of what leaves is top gas, much of "
+            "it the nitrogen of the blast passing straight through.", a=f"{tin:,.0f}", b=f"{tout:,.0f}",
+            c=f"{100 * (tin - tout) / tin:+.1f}", g=f"{100 * mo['top_gas'] / tout:.0f}") + '</div>')
+        sec(T("Element by element"), "")
     show(f'<div class="ledg h"><div></div><div style="text-align:right;padding-right:10px">{T("In")}</div>'
          f'<div style="text-align:center">{T("Gap")}</div><div style="padding-left:10px">{T("Out")}</div>'
          f'<div style="padding-left:18px">{T("Reading")}</div></div>' + rows_html)
