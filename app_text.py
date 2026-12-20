@@ -558,4 +558,5 @@ ZH = {
     'Solution loss from': '碳溶反应开始于',
     'Top gas CO / CO₂': '炉顶煤气 CO / CO₂',
     'CO used, η<sub>CO</sub>': 'CO 利用率 η<sub>CO</sub>',
+    'How to read the three charts': '如何阅读这三张图',
 }
