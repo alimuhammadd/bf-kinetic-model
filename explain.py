@@ -336,6 +336,9 @@ def validation(T, part, hk=None, t2=None, pp=None, stg=None, study=None, study_n
             say.append(T("Compare the shapes first: where T and t meet, where f<sub>s</sub> rises, where f<sub>l</sub> "
                          "jumps, where CO<sub>2</sub> reaches zero. Then the levels: differences come from inputs the "
                          "paper does not give and had to be assumed."))
+            say.append(T("Muchi's top gas (Tables 4 and 6) comes from his overall balances, not from the kinetics. Reading "
+                         "his k₁ in cm/min instead of m/h moves the model's CO and CO<sub>2</sub> about halfway to his values; "
+                         "the top-gas temperature hardly changes with the kinetics."))
         qa = [("Why compare with Muchi's calculated curves and not with the plant?",
                "Fig. 6 and 7 are Muchi's own calculation. Same equations and same data should give the same curves, so "
                "this checks that the model was rebuilt correctly. Even Muchi's model gives a top gas well above the "
@@ -352,8 +355,23 @@ def validation(T, part, hk=None, t2=None, pp=None, stg=None, study=None, study_n
                  "{mc} against {pc} kg C/t, top gas {mt} against {pt} K.", mw=f"{a['Wp']:.1f}", pw=f"{b['Wp']:.1f}",
                  mc=f"{a['Cr']:.1f}", pc=f"{b['Cr']:.1f}", mt=f"{a['T0']:.0f}", pt=f"{b['T0']:.0f}"),
                T("The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42); here it is a result "
-                 "({e}). This is one known reason the numbers differ.", e=f"{a['eta_H2']:.3f}")]
+                 "({e}). Setting it to 0.42 in the model (Validation, More studies) changes W<sub>p</sub> by less than 1 t/h, "
+                 "so it explains little of the difference.", e=f"{a['eta_H2']:.3f}")]
         return _wrap(T, read, say, [])
+    if part == "More studies":
+        read = [T("Studies from the three papers that are not a single table: pre-reduced burden and rate constants "
+                  "(1970b), silicon in the hot metal and the H₂ utilisation (1970a). Solid lines: this model; dashed or "
+                  "rings: the paper, read from its figures.")]
+        say = [T("H₂ utilisation (Figs. 2–3): with K₅ by reduction stage the model can be set to the paper's "
+                 "η<sub>H2</sub> values. Production rate and carbon ratio move in the paper's direction, about a third as "
+                 "much; the gap of Table 2 stays, so it does not come from hydrogen."),
+               T("Silicon (Fig. 1): the model's level is twice the paper's, with every printed term checked; it is close "
+                 "to the plant's 0.58 %, so nothing was fitted.")]
+        qa = [("Why is K₅ changed only for this study?",
+               "The standard model keeps Muchi's constants as printed, so that the other pages stay a reproduction of the "
+               "papers. K₅ by stage is a correction for two stages Muchi did not give; it raises η<sub>H2</sub> but changes "
+               "the production rate by only 0.2 %.")]
+        return _wrap(T, read, say, qa)
     if part == "Three stages":
         read = [T("The same furnace with the options of each paper: 1967 (base model), 1970a (adds silica reduction, "
                   "the water-gas shift and a heat capacity from the composition), 1970b (adds the pressure effect, new "

@@ -1111,16 +1111,99 @@ elif page == "Validation":
                 with cb_:
                     show(tbl + '<div class=cap style="font-size:14px;margin-top:10px">' + T(
                         "The rise with the melt temperature matches the paper (×{a} from 1822 to 1922 K in the model, ×{b} in "
-                        "the paper), but the level is about twice the paper's. The reason has not been traced yet.",
+                        "the paper), but the level is about twice the paper's. Eqs. (3)–(4), β, the melt zone and the melt "
+                        "temperature were checked against the paper and are as printed; the factor 2 can only come from values "
+                        "the paper does not print (bed voidage, coke shape factor, slag density). They were not fitted: the "
+                        "model's Si (0.51 % at 1822 K) is already close to the plant's 0.58 % (Muchi 1967, Table 1).",
                         a=f"{ends_[-1] / ends_[0]:.2f}",
                         b=f"{F1[1922.0]['Si'] / F1[1822.0]['Si']:.2f}") + '</div>')
-            sec(T("Not reproduced: Yagi &amp; Muchi (1970a) Figs. 2–3"),
-                T("The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42) and studies its effect. This model "
-                  "computes η<sub>H2</sub> from the rates instead (about 0.24), so those two figures are not redrawn here; it is "
-                  "also one reason the Table 2 values differ."))
+            sec(T("Hydrogen utilisation, Yagi &amp; Muchi (1970a) Figs. 2–3"),
+                T("The paper sets the H₂ utilisation at the top, η<sub>H2</sub>, as a parameter from 0.20 to 0.42. Here "
+                  "η<sub>H2</sub> is a result, so it is set by scaling the H₂ reduction rate R5 until the top gas has the "
+                  "wanted value, with K₅ taken by reduction stage (below). Furnace A, productivity mode, Table 2 operation, "
+                  "Eq. (12)."))
+            f23 = repro("y70a_F23"); F3 = PD.FIG3_1970A
+            if f23:
+                rw = f23["rows"]; pl = f23["plant"]
+                me = {q: [r_[q] for r_ in rw] for q in ("eta_H2", "Wp", "Cr", "x0", "y0")}
+                i40 = int(np.argmin([abs(e_ - 0.40) for e_ in me["eta_H2"]]))
+                lead_text(T("Muchi (1967) gives K₅ (H₂O/H₂ at equilibrium) only for Fe₃O₄ → Fe and FeO → Fe. With his "
+                            "constants the hematite at the top is treated like iron, and H₂O re-oxidises it. Taking K₅ by "
+                            "stage, the two missing stages from K₁ and the shift equilibrium (K₅ = K₁/K₇), raises "
+                            "η<sub>H2</sub> to {a}–{b}, closer to the 0.40–0.45 of practical operation that the paper cites. "
+                            "The standard model keeps Muchi's K₅ as printed; K₅ by stage is used for this study.",
+                            a=f"{min(v_[1] for v_ in pl.values()):.2f}", b=f"{max(v_[1] for v_ in pl.values()):.2f}"))
+                nm = {"A_1967": "A · 1967", "D_1967": "D · 1967", "A_1970a": "A · 1970a", "A_1970b": "A · 1970b"}
+                bars = U.hbars([(nm[k_], [(v_[0], "#6b5a50", T("Muchi's K₅")), (v_[1], C["cool"], T("K₅ by stage"))])
+                                for k_, v_ in pl.items()], W=640, vmax=0.5,
+                               band=(PD.ETA_H2_PLANTS[0], PD.ETA_H2_PLANTS[1], T("plants 0.40–0.45")))
+                show(f'<div style="font-weight:600;margin:4px 0 6px">{T("H₂ utilisation at the top, η<sub>H2</sub>, plant mode")}</div>'
+                     f'<div style="max-width:640px">{bars}</div>')
+                ch = []
+                for q, lab_, yr_ in (("Wp", T("Production rate W<sub>p</sub>, t/h"), (130, 162)),
+                                     ("Cr", T("Carbon ratio C<sub>r</sub>, kg C/t"), (415, 465)),
+                                     ("x0", T("Top gas CO, x<sub>0</sub>"), (0.18, 0.24)),
+                                     ("y0", T("Top gas CO₂, y<sub>0</sub>"), (0.18, 0.24))):
+                    sv, _, _ = U.line_chart(320, 230, [(me["eta_H2"], me[q], C["glow"], 2.6, False),
+                                                       (F3["eta"], F3[q], C["dim"], 1.8, True)],
+                                            xr=(0.18, 0.44), yr=yr_, xlab=T("η H2 at the top"), dots=True, xticks=[0.2, 0.3, 0.4])
+                    ch.append(f'<div style="flex:1 1 220px;min-width:0"><div style="font-weight:600;margin-bottom:4px">{lab_}</div>{sv}</div>')
+                show(f'<div style="font-weight:600;font-size:17px;margin:18px 0 2px">{T("Fig. 3: production rate, carbon ratio and top gas against η<sub>H2</sub>")}</div>'
+                     '<div class=cap style="margin:4px 0 10px">'
+                     + U.legend([(T("this model"), C["glow"], 3, False), (T("Yagi & Muchi 1970a, Fig. 3, read from the figure"), C["dim"], 2, True)])
+                     + f'</div><div style="display:flex;gap:22px;flex-wrap:wrap">{"".join(ch)}</div>')
+                prf = f23["profiles"]
+                pcol = {"0.20": "#cfd3d6", "0.30": C["glow"], "0.42": C["hot"]}
+                pk = sorted(prf)
+                Hz = float(prf[pk[0]]["z"][-1])
+                dch = (U.depth_chart(230, 330, Hz, prf[pk[0]]["z"], [(np.asarray(prf[k_]["w"]) * 100, pcol[k_], 2.4, False) for k_ in pk],
+                                     (2, 8), T("H₂ in the gas, w × 100"), [(f"η {k_}", pcol[k_], 3, False) for k_ in pk], bands=None)
+                       + U.depth_chart(230, 330, Hz, prf[pk[0]]["z"], [(prf[k_]["fs"], pcol[k_], 2.4, False) for k_ in pk],
+                                       (0, 1), T("Ore reduced, f<sub>s</sub>"), [(f"η {k_}", pcol[k_], 3, False) for k_ in pk], bands=None, marks=False))
+                show(f'<div style="font-weight:600;font-size:17px;margin:18px 0 6px">{T("Fig. 2: profiles for three values of η<sub>H2</sub>")}</div>'
+                     f'<div class=cap style="margin:-2px 0 8px">{T("Depth from the stock line (top) to the tuyeres (bottom), {h} m.", h=f"{Hz:.2f}")}</div>'
+                     f'<div style="display:flex;gap:30px;margin-left:10px">{dch}</div>')
+                read_cols([
+                    (T("Same direction for W<sub>p</sub> and C<sub>r</sub>"), "glow",
+                     T("More H₂ used at the top gives a higher production rate and a lower carbon ratio, as in the paper. The "
+                       "top gas goes the other way: in the model CO rises and CO₂ falls, in the paper CO falls and CO₂ rises "
+                       "(both by less than 0.01)."),
+                     [(T("W<sub>p</sub>, η 0.20 → 0.40"), T("model {a} · paper {b} t/h", a=f"{me['Wp'][i40] - me['Wp'][0]:+.1f}", b=f"{F3['Wp'][-1] - F3['Wp'][0]:+.1f}")),
+                      (T("C<sub>r</sub>, η 0.20 → 0.40"), T("model {a} · paper {b} kg/t", a=f"{me['Cr'][i40] - me['Cr'][0]:+.1f}", b=f"{F3['Cr'][-1] - F3['Cr'][0]:+.1f}"))]),
+                    (T("Smaller effect"), "hot",
+                     T("The model reacts to η<sub>H2</sub> about a third as strongly as the paper. In the paper η<sub>H2</sub> "
+                       "is a boundary value; here it has to come out of the H₂ reduction rate, which is set for each point."),
+                     [(T("H₂ rate factor for η 0.20 / 0.42"), f"{rw[0]['k5_factor']:.2f} / {rw[-1]['k5_factor']:.2f}")]),
+                    (T("Level still lower"), "cool",
+                     T("W<sub>p</sub> stays {a}–{b} t/h below the paper at every η<sub>H2</sub>, the same gap as in Table 2, so that "
+                       "gap does not come from hydrogen.", a=f"{min(np.interp(F3['eta'], me['eta_H2'], me['Wp']) * -1 + np.asarray(F3['Wp'])):.0f}",
+                       b=f"{max(np.asarray(F3['Wp']) - np.interp(F3['eta'], me['eta_H2'], me['Wp'])):.0f}"),
+                     [(T("W<sub>p</sub> at η 0.42"), T("model {a} · Table 2 {b} t/h", a=f"{me['Wp'][-1]:.1f}", b="158.6"))])],
+                    T("How to read it"))
         elif part == "Muchi 1967":
             sec(T("Profiles of furnaces A and D on Muchi (1967) Figs. 6 and 7"),
                 T("Grey: the published figures. Colour: this model, stage 1967, same input data. About 30 s per furnace."))
+            tgr = repro("m67_topgas")
+            if tgr:
+                ra = MC.REF_A
+                rows_tg = [[T("this model (k₁ in m/h, standard)"), f'{tgr["m_h"]["T0"]:.0f}', f'{tgr["m_h"]["x0"]:.3f}', f'{tgr["m_h"]["y0"]:.3f}', f'{tgr["m_h"]["eta"]:.3f}', f'{tgr["m_h"]["fs"]:.3f}'],
+                           [T("k₁ read in cm/min (× 0.6)"), f'{tgr["cm_min"]["T0"]:.0f}', f'{tgr["cm_min"]["x0"]:.3f}', f'{tgr["cm_min"]["y0"]:.3f}', f'{tgr["cm_min"]["eta"]:.3f}', f'{tgr["cm_min"]["fs"]:.3f}'],
+                           [T("Muchi, calculated (Tables 4, 6)"), f'{ra["T0_calc"]:.0f}', f'{ra["CO"][0]:.3f}', f'{ra["CO2"][0]:.3f}', f'{ra["CO2"][0] / (ra["CO"][0] + ra["CO2"][0]):.3f}', "—"],
+                           [T("plant, observed (Table 1)"), f'{ra["T0_obs"]:.0f}', f'{ra["CO"][1]:.3f}', f'{ra["CO2"][1]:.3f}', f'{ra["CO2"][1] / (ra["CO"][1] + ra["CO2"][1]):.3f}', "—"]]
+                show(f'<div style="font-weight:600;font-size:17px;margin:6px 0 6px">{T("Top gas of furnace A")}</div>'
+                     + U.table(["", "T<sub>0</sub> (K)", "CO", "CO₂", "η<sub>CO</sub>", T("f<sub>s</sub> at the tuyeres")], rows_tg))
+                read_cols([
+                    (T("Gas composition"), "glow",
+                     T("Muchi's top gas comes from the overall balances, not from the kinetics, and the model uses more of its "
+                       "CO. Muchi drew k₁ = 347 exp(−3460/t) in cm/min (his Fig. 1) but uses it in m/h, and 1970b gives the same "
+                       "constant 1/0.6 times larger. Read as cm/min, CO and CO₂ move about halfway to Muchi's values. The "
+                       "standard model keeps m/h."),
+                     [(T("CO₂, m/h → cm/min"), f'{tgr["m_h"]["y0"]:.3f} → {tgr["cm_min"]["y0"]:.3f}'), (T("Muchi / plant"), f'{ra["CO2"][0]:.3f}')]),
+                    (T("Top-gas temperature"), "cool",
+                     T("The kinetics hardly move it (k₁ × 0.6: {a} K; k₂ × 8: 5 K lower). Muchi's {b} K comes from his overall heat "
+                       "balance (Table 6), so the difference is balance against kinetics rather than an error in either.",
+                       a=f'{tgr["cm_min"]["T0"] - tgr["m_h"]["T0"]:+.0f}', b=f'{ra["T0_calc"]:.0f}'),
+                     [(T("model / Muchi / plant"), f'{tgr["m_h"]["T0"]:.0f} / {ra["T0_calc"]:.0f} / {ra["T0_obs"]:.0f} K')])])
             if st.button(T("Draw the Muchi (1967) comparison"), type="primary") or st.session_state.get("muchi"):
                 st.session_state["muchi"] = True
                 from bfkin import muchi_validation as MV

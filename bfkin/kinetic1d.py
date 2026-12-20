@@ -122,6 +122,9 @@ class Case1D:
     inj_O: float = 0.0              # oxygen of the injectant (kgmol O/h) -> CO in the raceway
     inj_N2: float = 0.0             # nitrogen of the injectant (kgmol N2/h)
     T_inj: float = 350.0            # oil temperature (K), Muchi (1967) Table 5
+    k5_staged: bool = False         # K5 by reduction stage (see ln_k5); False = Muchi Eqs. (52), (54) for every stage
+    hp_factor: float = 1.0          # multiplier on the gas-solid heat-transfer coefficient (sensitivity studies)
+    k5_factor: float = 1.0          # multiplier on the H2 reduction rate R5, used to set the top H2 utilisation (1970a Sec. IV)
     d_ore: float = 0.0              # ore particle diameter d_p1 (m) used in R1, R5 (Yagi & Muchi 1970b);
                                     # 0 -> mean diameter dp (Muchi 1967)
     fs0: float = 0.0                # fractional pre-reduction of the ore at the stock line, Yagi & Muchi (1970b)
@@ -245,12 +248,12 @@ def rates(c: Case1D, T, t, x, y, w, v, fs, fl, m_melt, P_atm, G):
         R1 = (1.0 - m_melt) * a_ore * conc_t * (x - xe) / den1
     R1 = R1 * (rf + (1.0 - rf) * _sigv(R1 / 1e-3))      # reverse (re-oxidation) damped by rf; smooth switch
     # R5
-    K5 = np.exp(ln_k5_muchi(t, _sigv))
+    K5 = np.exp(np.minimum(ln_k5(c, t, fsc, _sigv), 700.0))
     we = (w + v) / (1.0 + K5)
     k5 = t * ((1 - sT) * 102.78 * np.exp(-14900.0 / (RG * t)) + sT * 82.50 * np.exp(-15300.0 / (RG * t)))
     den5 = (1.0 / kf(3.960e-6 * T ** 1.78 / P, d1) + shell / (3.960e-6 * t ** 1.78 / P * ev * xi)
             + 1.0 / (surf * k5 * (1.0 + 1.0 / K5)))
-    R5 = a_ore * conc_t * (w - we) / den5
+    R5 = c.k5_factor * a_ore * conc_t * (w - we) / den5
     R5 = R5 * (rf + (1.0 - rf) * _sigv(R5 / 1e-3))
     # R3
     k3 = 4.66e4 * np.exp(-53300.0 / (RG * t))
@@ -369,6 +372,22 @@ def ln_k5_muchi(t, sig):
     return (1 - sT) * (8.883 - 8475.0 / t) + sT * (1.0837 - 1737.2 / t)
 
 
+def ln_k5(c, t, fsc, sig):
+    """ln K5 (H2O/H2 at equilibrium). Muchi gives K5 only for Fe3O4 -> Fe below 848 K (Eq. 52) and FeO -> Fe above
+    (Eq. 54). With k5_staged the two stages he does not give for H2 (Fe2O3 -> Fe3O4, and Fe3O4 -> FeO above 848 K)
+    come from K1 of the same stage and the shift equilibrium K7 (K5 = K1/K7, Muchi Eqs. 14-18 and 63), selected by
+    the reduction degree as for CO."""
+    if not getattr(c, "k5_staged", False):
+        return ln_k5_muchi(t, sig)
+    a1, b1, a2, b2, a3, b3, a4, b4 = K1_COEF
+    lnK7 = 4355.0 / t - 3.8207
+    s1 = sig((fsc - 0.111) / W_FS); s2 = sig((fsc - 0.333) / W_FS); sT = sig((t - T_848) / W_T)
+    hem = a1 + b1 / t - lnK7
+    low = (1 - s1) * hem + s1 * (8.883 - 8475.0 / t)
+    high = (1 - s1) * hem + s1 * ((1 - s2) * (a3 + b3 / t - lnK7) + s2 * (1.0837 - 1737.2 / t))
+    return (1 - sT) * low + sT * high
+
+
 W_FL = 0.01     # width of the smooth stop of limestone decomposition at fl = 1 (numerical, see _stop)
 
 
@@ -472,13 +491,13 @@ def rates_s(c: Case1D, T, t, x, y, w, v, fs, fl, m_melt, P_atm, G):
             rf_ = fsc / (fsc + 0.01)   # re-oxidation allowed (reversible rate) but damped near fs = 0; smooth switch
             R1 *= rf_ + (1.0 - rf_) * _sig(R1 / 1e-3)
         sT = _sig((t - T_848) / W_T)
-        K5 = math.exp(ln_k5_muchi(t, _sig))
+        K5 = math.exp(min(float(ln_k5(c, t, fsc, _sig)), 700.0))
         we = (w + v) / (1.0 + K5)
         k5 = t * ((1 - sT) * 102.78 * math.exp(-14900.0 / (RG * t)) + sT * 82.50 * math.exp(-15300.0 / (RG * t)))
         DH2T = 3.960e-6 * T ** 1.78 / P
         den = (1.0 / kf(DH2T, d1, sqrtRe_o) + shell / (3.960e-6 * t ** 1.78 / P * ev * xi)
                + 1.0 / (surf * k5 * (1.0 + 1.0 / K5)))
-        R5 = a_ore * conc_t * (w - we) / den
+        R5 = c.k5_factor * a_ore * conc_t * (w - we) / den
         rf_ = fsc / (fsc + 0.01)
         R5 *= rf_ + (1.0 - rf_) * _sig(R5 / 1e-3)
         if m_melt > 0.0:
@@ -702,7 +721,7 @@ def solve(c: Case1D, nz=521, max_iter=300, tol=2e-4, relax=0.3, anderson=6, verb
         Re = c.dp * G / mu
         kg = conductivity(T)
         hp = kg / c.dp * (2.0 + 0.60 * np.sqrt(Re) * (C * mu / kg) ** (1.0 / 3.0))   # Ranz, Eq. (81)
-        av = 6.0 * (1.0 - c.eps) * hp / (c.phi * c.dp)                            # kcal/(m3 h K)
+        av = 6.0 * (1.0 - c.eps) * hp * c.hp_factor / (c.phi * c.dp)              # kcal/(m3 h K)
 
         # ---------------- solid sweep (downward) ----------------
         Rc = np.zeros((6, nz - 1))
@@ -979,7 +998,7 @@ def deriv_v(c: Case1D, z, Y, U, fc=None, A=None, perim=None):
     hp = kg / c.dp * (2.0 + 0.60 * np.sqrt(re_f * c.dp * G / mu) * (C * mu / kg) ** (1.0 / 3.0))
     if c.hp_fixed > 0:                  # given constant value (Yagi & Muchi 1970b, Fig. 15)
         hp = c.hp_fixed * np.ones_like(hp)
-    av = 6.0 * (1.0 - c.eps) * hp / (c.phi * c.dp)
+    av = 6.0 * (1.0 - c.eps) * hp * c.hp_factor / (c.phi * c.dp)
     q2 = (0.7261 * r1 + 1.2507 * r3 + 0.5246 * r2 + 1.9768 * r4 + 0.7143 * r5 + 0.5364 * r6
           + 2.5014 * r8)
     q3 = av * (T - t)

@@ -21,6 +21,14 @@ TABLE2_1970A = {
 FIG1_1970A = {1822.0: dict(f_Si=0.048, Si=0.245), 1872.0: dict(f_Si=0.065, Si=0.33),
               1922.0: dict(f_Si=0.088, Si=0.43)}
 
+# Fig. 3: production rate, carbon ratio and top gas against the H2 utilisation at the top, furnace A, Table 2
+# operation; read from the figure at 400 dpi (about +-0.1 t/h, +-0.5 kg/t, +-0.0005)
+FIG3_1970A = dict(eta=[0.20, 0.25, 0.30, 0.35, 0.40], Wp=[153.1, 155.1, 156.6, 157.6, 158.2],
+                  Cr=[442.8, 435.1, 430.0, 426.1, 422.9], x0=[0.2305, 0.2272, 0.2253, 0.2242, 0.2237],
+                  y0=[0.1887, 0.1919, 0.1938, 0.1950, 0.1955])
+# H2 utilisation at the top in practical operation, as reported by the paper (Sec. IV)
+ETA_H2_PLANTS = (0.40, 0.45)
+
 # ------------------------------------------------------------------ Yagi & Muchi (1970b)
 # each entry: x values, W_p (t/h), C_r (kg C/t pig), conditions (caption), x label
 FIGS_1970B = {

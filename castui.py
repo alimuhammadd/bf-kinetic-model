@@ -621,3 +621,30 @@ def sankey(ins, outs, title_mid="Furnace", W=1100, unit="kg", note_gap="not acco
     Hs = int(max(L[-1][1], R[-1][1]) + 30)
     return (f'<svg viewBox="0 0 {W} {Hs}" width="100%" style="max-width:{W}px" role="img" '
             f'aria-label="Sankey diagram of the furnace mass balance" font-family="Plex, sans-serif">' + "".join(s) + "</svg>")
+
+
+def hbars(rows, W=640, vmax=0.5, band=None, fmt="{:.2f}"):
+    """Grouped horizontal bars: rows = [(name, [(value, colour, tag), ...])]; band = (lo, hi, text) shaded."""
+    h = 34
+    H = 30 + sum(len(b) * h + 14 for _, b in rows) + 26
+    x0 = 170
+    pw = W - x0 - 150
+    X = lambda v: x0 + pw * v / vmax
+    s = f'<svg viewBox="0 0 {W} {H}" width="{W}" height="{H}" style="max-width:100%;height:auto;overflow:visible">'
+    if band:
+        a, b, txt = band
+        s += f'<rect x="{X(a):.1f}" y="18" width="{X(b) - X(a):.1f}" height="{H - 44}" fill="#7fc48d" opacity=".16"/>'
+        s += f'<text x="{(X(a) + X(b)) / 2:.1f}" y="12" fill="#7fc48d" font-size="12" text-anchor="middle">{txt}</text>'
+    for v in np.linspace(0, vmax, 6):
+        s += f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="18" y2="{H - 26}" stroke="{C["rule"]}"/>'
+        s += f'<text x="{X(v):.1f}" y="{H - 8}" fill="{C["dim"]}" font-size="11.5" text-anchor="middle">{v:.2f}</text>'
+    y = 28
+    for name, bars in rows:
+        s += f'<text x="{x0 - 12}" y="{y + len(bars) * h / 2:.0f}" fill="{C["txt"]}" font-size="14" text-anchor="end">{name}</text>'
+        for v, col, tag in bars:
+            s += f'<rect x="{x0}" y="{y}" width="{max(X(v) - x0, 1):.1f}" height="{h - 8}" fill="{col}" rx="2"/>'
+            s += f'<text x="{X(v) + 6:.1f}" y="{y + h / 2 + 1}" fill="{C["txt"]}" font-size="12.5">{fmt.format(v)} {tag}</text>'
+            y += h
+        y += 14
+    return s + "</svg>"
+

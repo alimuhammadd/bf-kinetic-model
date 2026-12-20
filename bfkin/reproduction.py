@@ -23,6 +23,8 @@ ITEMS = [
     ("#1970a", "Yagi & Muchi (1970a) — improved model"),
     ("y70a_T2", "Table 2: W_p, C_r and top gas, hp from Eq. (12) and Eq. (13)"),
     ("y70a_F1", "Fig. 1: silicon in pig iron vs melt temperature"),
+    ("y70a_F23", "Figs. 2-3: H2 utilisation at the top set from 0.20 to 0.42 (K5 by stage)"),
+    ("m67_topgas", "Furnace A top gas with k1 read in m/h and in cm/min"),
     ("stages", "What each paper changes: furnaces A and D in the three stages"),
     ("#1970b", "Yagi & Muchi (1970b) — productivity"),
     ("P0", "Fig. 3: top pressure"),
@@ -100,6 +102,63 @@ def compute_fig1(t2=None):
     return out
 
 
+def compute_fig23(targets=(0.20, 0.25, 0.30, 0.35, 0.40, 0.42), profiles=(0.20, 0.30, 0.42)):
+    """Yagi & Muchi (1970a) Sec. IV, Figs. 2-3: the H2 utilisation at the top eta_H2 as a parameter. Here K5 is taken
+    by reduction stage (k5_staged) and eta_H2 is set by scaling the H2 reduction rate R5 (k5_factor, secant on its
+    logarithm) in productivity mode; Table 2 operation, Eq. (12). Also eta_H2 in plant mode with Muchi's K5 and with
+    K5 by stage, for furnaces A and D."""
+    import math
+    from dataclasses import replace
+    base = S.configure("A", "1970a", hp_correlation="single")
+    out = {"rows": [], "profiles": {}, "plant": {}}
+    init, x = None, math.log(0.2)
+    for tgt in targets:
+        pts = []
+        for it in range(10):
+            c = replace(base, k5_staged=True, k5_factor=math.exp(x))
+            o = S.productivity(c, mc.BASIS_A, init=init)
+            row = _prod_row(o, dict(k5_factor=math.exp(x), target=tgt))
+            e = row["eta_H2"] - tgt
+            pts.append((x, e))
+            if abs(e) < 0.003 and row["ok"]:
+                break
+            if len(pts) >= 2 and pts[-1][1] != pts[-2][1]:
+                (x0, e0), (x1, e1) = pts[-2], pts[-1]
+                x = x1 - e1 * (x1 - x0) / (e1 - e0)
+            else:
+                x = x + (0.5 if e < 0 else -0.5)
+        init = o["result"]
+        out["rows"].append(row)
+        if any(abs(tgt - p) < 1e-9 for p in profiles):
+            r = o["result"]
+            k = slice(None, None, 4)
+            out["profiles"][f"{tgt:.2f}"] = dict(z=r.z[k].tolist(), w=r.w[k].tolist(), v=r.v[k].tolist(), fs=r.fs[k].tolist(),
+                                                 T=r.T[k].tolist(), t=r.t[k].tolist(), x=r.x[k].tolist(), y=r.y[k].tolist())
+    for fu, st in (("A", "1967"), ("D", "1967"), ("A", "1970a"), ("A", "1970b")):
+        v = []
+        for staged in (False, True):
+            r = K.run(replace(S.configure(fu, st), k5_staged=staged))
+            tg = r.top_gas()
+            v.append(tg["H2O"] / max(tg["H2"] + tg["H2O"], 1e-12))
+        out["plant"][f"{fu}_{st}"] = v
+    return out
+
+
+def compute_m67_topgas():
+    """Furnace A, stage 1967: top gas with k1 = 347 exp(-3460/t) used in m/h (standard) and read in cm/min (x 0.6)."""
+    import math
+    from dataclasses import replace
+    out = {}
+    for tag, f in (("m_h", 1.0), ("cm_min", 0.6)):
+        c = S.configure("A", "1967")
+        if f != 1.0:
+            c = replace(c, k1_A=math.log(347.0 * f), k1_E=3460.0 * K.RG)
+        r = K.run(c)
+        tg = r.top_gas()
+        out[tag] = dict(T0=tg["T"], x0=tg["CO"], y0=tg["CO2"], eta=tg["CO2"] / (tg["CO"] + tg["CO2"]), fs=float(r.fs[-1]))
+    return out
+
+
 def compute_stages():
     """Plant mode (as charged) for A and D in the three stages, and the productivity result of 1970b A."""
     out = {}
@@ -129,6 +188,10 @@ def compute_item(key, progress=None, cancel=None):
         return compute_fig1()
     if key == "stages":
         return compute_stages()
+    if key == "y70a_F23":
+        return compute_fig23()
+    if key == "m67_topgas":
+        return compute_m67_topgas()
     from . import studies as ST
     return ST.run_points(key, ST.study_points(key), progress=progress, cancel=cancel,
                          row_fn=lambda o, x: _prod_row(o, dict(x=float(x))))
