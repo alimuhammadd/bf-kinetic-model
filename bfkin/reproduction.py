@@ -25,6 +25,7 @@ ITEMS = [
     ("y70a_F1", "Fig. 1: silicon in pig iron vs melt temperature"),
     ("y70a_F23", "Figs. 2-3: H2 utilisation at the top set from 0.20 to 0.42 (K5 by stage)"),
     ("m67_topgas", "Furnace A top gas with k1 read in m/h and in cm/min"),
+    ("y70a_T2_checks", "Table 2: candidates for the production-rate gap, tested one at a time"),
     ("stages", "What each paper changes: furnaces A and D in the three stages"),
     ("#1970b", "Yagi & Muchi (1970b) — productivity"),
     ("P0", "Fig. 3: top pressure"),
@@ -144,6 +145,26 @@ def compute_fig23(targets=(0.20, 0.25, 0.30, 0.35, 0.40, 0.42), profiles=(0.20, 
     return out
 
 
+def compute_t2_checks():
+    """Table 2 operation (furnace A, Eq. 12), productivity mode: W_p with one difference to stage 1970b at a time,
+    with the bed shortened to the 22 m drawn in the 1970 figures, and with all 1970b options."""
+    from dataclasses import replace
+    from .kinetic1d import Geometry1D
+    b70 = S.configure("A", "1970b")
+    g = mc.GEOM_A; sh = 3.25
+    g22 = Geometry1D(D0=float(g.diameter(sh)), Db=g.Db, D1=g.D1, Ls=g.Ls - sh, Lsb=g.Lsb - sh, Lbe=g.Lbe - sh, H=g.H - sh)
+    cases = [("base", {}), ("k1", dict(k1_A=b70.k1_A, k1_E=b70.k1_E)),
+             ("k1_dp1", dict(k1_A=b70.k1_A, k1_E=b70.k1_E, d_ore=b70.d_ore, N_ore=b70.N_ore)),
+             ("pressure", dict(pressure_effect=True)), ("bed22", dict(geom=g22))]
+    out = {}
+    for tag, kw in cases:
+        c = replace(S.configure("A", "1970a", hp_correlation="single"), **kw)
+        out[tag] = _prod_row(S.productivity(c, mc.BASIS_A))
+    out["all1970b"] = _prod_row(S.productivity(b70, mc.BASIS_A))
+    out["eq13"] = _prod_row(S.productivity(S.configure("A", "1970a", hp_correlation="packed"), mc.BASIS_A))
+    return out
+
+
 def compute_m67_topgas():
     """Furnace A, stage 1967: top gas with k1 = 347 exp(-3460/t) used in m/h (standard) and read in cm/min (x 0.6)."""
     import math
@@ -192,6 +213,8 @@ def compute_item(key, progress=None, cancel=None):
         return compute_fig23()
     if key == "m67_topgas":
         return compute_m67_topgas()
+    if key == "y70a_T2_checks":
+        return compute_t2_checks()
     from . import studies as ST
     return ST.run_points(key, ST.study_points(key), progress=progress, cancel=cancel,
                          row_fn=lambda o, x: _prod_row(o, dict(x=float(x))))

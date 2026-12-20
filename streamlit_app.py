@@ -1239,6 +1239,44 @@ elif page == "Validation":
                         pw=f"{pp['Eq. (13)']['Wp'] - pp['Eq. (12)']['Wp']:+.1f} t/h", pc=f"{pp['Eq. (13)']['Cr'] - pp['Eq. (12)']['Cr']:+.1f} kg/t",
                         pt=f"{pp['Eq. (13)']['T0'] - pp['Eq. (12)']['T0']:+.1f} K", mw=f"{m13['Wp'] - m12['Wp']:+.1f} t/h",
                         mc=f"{m13['Cr'] - m12['Cr']:+.1f} kg/t", mt=f"{m13['T0'] - m12['T0']:+.1f} K") + '</div>')
+            chk = repro("y70a_T2_checks")
+            if chk and t2:
+                pw_ = pp["Eq. (12)"]["Wp"]; b0 = chk["base"]["Wp"]
+                f23_ = repro("y70a_F23")
+                h2w = [r_["Wp"] for r_ in f23_["rows"] if abs(r_["target"] - 0.42) < 1e-6][0] if f23_ else None
+                lines_ = [(T("Standard model (stage 1970a, Eq. 12)"), b0)]
+                if h2w is not None:
+                    lines_.append((T("H₂ utilisation set to 0.42 (K₅ by stage)"), h2w))
+                lines_ += [(T("k₁ of 1970b, Eq. (32)"), chk["k1"]["Wp"]),
+                           (T("k₁ Eq. (32) + ore diameter 19.35 mm"), chk["k1_dp1"]["Wp"]),
+                           (T("Pressure effect of 1970b in the rates"), chk["pressure"]["Wp"]),
+                           (T("Stock line 3.25 m lower (bed 22.0 m, as drawn in the 1970 figures)"), chk["bed22"]["Wp"]),
+                           (T("All 1970b options together (= stage 1970b)"), chk["all1970b"]["Wp"])]
+                rows_c = [[n_, f"{w_:.1f}", "—" if i_ == 0 else f"{w_ - b0:+.1f}", f"{pw_ - w_:.1f}"] for i_, (n_, w_) in enumerate(lines_)]
+                singles = [w_ - b0 for _, w_ in lines_[1:-1]]
+                e13 = sorted([chk["eq13"]["Wp"] - b0, t2["Eq. (13)"]["Wp"] - t2["Eq. (12)"]["Wp"]])
+                sec(T("Why W<sub>p</sub> is lower than in Table 2"),
+                    T("Candidates that differ between the papers, tested one at a time. Furnace A, productivity mode, Table 2 "
+                      "operation; paper W<sub>p</sub> = {p} t/h. Stored runs.", p=f"{pw_:.1f}"))
+                lead_text(T("The model's production rate is {g} t/h below Table 2. Each candidate moves it by {a} to {b} t/h "
+                            "when tried alone; all the 1970b options together close about half of the gap.",
+                            g=f"{pw_ - b0:.0f}", a=f"{min(singles):+.1f}", b=f"{max(singles):+.1f}"))
+                show(U.table([T("What was changed"), "W<sub>p</sub> (t/h)", T("change"), T("gap to paper (t/h)")], rows_c)
+                     + '<div class=cap style="margin:6px 0 20px">' + T("The 1970b paper itself gives about 152–157 t/h for the same "
+                                                                       "operation (its Figs. 3, 4 and 17).") + '</div>')
+                read_cols([
+                    (T("Not one cause"), "glow",
+                     T("No single difference between the papers closes the gap; the largest single step is the pressure effect."),
+                     [(T("Largest single step"), f"{max(singles):+.1f} t/h"), (T("Gap left with all 1970b options"), f"{pw_ - chk['all1970b']['Wp']:.1f} t/h")]),
+                    (T("A clue"), "hot",
+                     T("The model reacts much more to the heat-transfer coefficient than the paper: Eq. (12) → Eq. (13) raises "
+                       "W<sub>p</sub> by {a} to {b} t/h in the model (two solutions, depending on where the solver starts) and by "
+                       "{c} t/h in the paper. The model's furnace is limited by heat exchange more strongly than Yagi &amp; Muchi's.",
+                       a=f"{e13[0]:.1f}", b=f"{e13[1]:.1f}", c=f"{pp['Eq. (13)']['Wp'] - pw_:.1f}"),
+                     [(T("Eq. 12 → 13, model"), f"+{e13[0]:.1f} to +{e13[1]:.1f} t/h"), (T("Eq. 12 → 13, paper"), f"{pp['Eq. (13)']['Wp'] - pw_:+.1f} t/h")]),
+                    (T("What is not done"), "cool",
+                     T("No parameter is fitted to close the gap. The clue points to the heat exchange; the cause itself has not "
+                       "been found."), [])], T("How to read it"))
         elif part == "Three stages":
             sec(T("What each paper changes"), T("The same furnace, as charged (plant mode), with the model options of each paper. Stored runs."))
             stg = repro("stages") or {}
