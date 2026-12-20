@@ -331,7 +331,8 @@ def line_chart(W, H, series, xr=None, yr=None, xlab="", ylab="", ml=52, mb=40, m
     pw, ph = W - ml - mr, H - mt - mb
     X = lambda v: ml + pw * (v - xr[0]) / (xr[1] - xr[0])
     Y = lambda v: mt + ph * (1 - (v - yr[0]) / (yr[1] - yr[0]))
-    s = f'<svg width="{W}" height="{H}" style="overflow:visible">'
+    s = (f'<svg viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+         f'style="overflow:visible;max-width:100%;height:auto">')
     for v in (yticks if yticks is not None else _nice(*yr)):
         s += (f'<line x1="{ml}" x2="{W-mr}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{C["rule"]}" />'
               f'<text x="{ml-8}" y="{Y(v)+4:.1f}" fill="{C["dim"]}" font-size="11.5" text-anchor="end">{_fmt(v)}</text>')

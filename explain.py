@@ -524,3 +524,135 @@ def split_1d(T, r):
           (T("CO used, η<sub>CO</sub>"), f"{100 * y[0] / (x[0] + y[0]):.1f} %")]),
     ]
     return summary, rows
+
+
+# ------------------------------------------------------------------------------------------------ split screen, other pages
+# Each returns (lead sentence, [(title, colour key, text, [(label, value)])]); every number comes from the run shown.
+def split_overview(T, d):
+    Tt = np.asarray(d["Ttop"], float); cz = np.asarray(d["cz"], float)
+    lead = T("Furnace A in 3D: the gas leaves the top at {t} °C after turning {e} % of its CO into CO₂, and the ore "
+             "starts to soften {c} m below the stock line at the centre.", t=f"{d['Ttop_mix']:.0f}",
+             e=f"{100 * d['eta']:.1f}", c=f"{cz[0][0]:.1f}")
+    cols = [
+        (T("The picture"), "glow",
+         T("The 2D ring result turned around the furnace axis, with a quarter cut away so the two flat faces show the "
+           "inside. The model itself is 2D: every ring has one value all the way round."),
+         [(T("Rings × levels"), f'{len(d["xe"]) - 1} × {len(d["z"])}'), (T("Height, stock line to tuyeres"), f'{float(d["z"][-1]):.2f} m'),
+          (T("Blast temperature"), "1366 K"), (T("Burden"), T("Coke centre"))]),
+        (T("Gas"), "hot",
+         T("The gas comes up from the tuyeres and leaves at the top. Its top temperature is not the same across the "
+           "throat: each ring has its own."),
+         [(T("Top gas, mixed"), f"{d['Ttop_mix']:.0f} °C"), (T("Top gas, centre"), f"{Tt[0]:.0f} °C"),
+          (T("Top gas, wall"), f"{Tt[-1]:.0f} °C"), ("η<sub>CO</sub>", f"{d['eta']:.3f}")]),
+        (T("Ore and coke"), "silver",
+         T("Ore and coke come down in layers. Where the ore reaches about 1200 °C it softens: the top of the cohesive "
+           "zone, the orange shell low in the furnace."),
+         [(T("Ore softens, centre"), f"{cz[0][0]:.1f} m"), (T("Ore softens, wall"), f"{cz[-1][0]:.1f} m"),
+          (T("Pressure drop"), f"{kPa(d['dP'])} kPa"), (T("Layer angles, coke / ore"), "25° / 28°")]),
+    ]
+    return lead, cols
+
+
+def split_2d(T, d, label):
+    Tt = np.asarray(d["Ttop"], float); cz = np.asarray(d["cz"], float); sh = np.asarray(d["share_top"], float)
+    if cz[0][0] < cz[-1][0] - 0.3:
+        shape = T("inverted V")
+    elif cz[0][0] > cz[-1][0] + 0.3:
+        shape = T("W or V")
+    else:
+        shape = T("almost flat")
+    lead = T("Top gas {c} °C at the centre and {w} °C at the wall; mixed {x} °C, against {o} °C in the 1D model.",
+             c=f"{Tt[0]:.0f}", w=f"{Tt[-1]:.0f}", x=f"{d['Ttop_mix']:.0f}", o=f"{d['Ttop1d']:.0f}")
+    cols = [
+        (T("Top gas across the throat"), "hot",
+         T("The curve above the furnace is the top-gas temperature ring by ring, from wall to centre to wall. The "
+           "dashed blue line is the 1D model, which has one value for the whole throat."),
+         [(T("Centre ring"), f"{Tt[0]:.0f} °C"), (T("Wall ring"), f"{Tt[-1]:.0f} °C"),
+          (T("Mixed"), f"{d['Ttop_mix']:.0f} °C"), (T("1D model"), f"{d['Ttop1d']:.0f} °C")]),
+        (T("Where the gas goes"), "cool",
+         T("Each ring is one sixth of the area, so an even spread would give 16.7 % of the gas to every ring. The "
+           "burden layers decide how far each ring is from that."),
+         [(T("Most gas"), T("ring {k}: {a} %", k=int(np.argmax(sh)) + 1, a=f"{100 * sh.max():.1f}")),
+          (T("Least gas"), T("ring {k}: {a} %", k=int(np.argmin(sh)) + 1, a=f"{100 * sh.min():.1f}")),
+          ("η<sub>CO</sub>, 2D", f"{d['eta']:.3f}"), ("η<sub>CO</sub>, 1D", f"{d['eta1d']:.3f}")]),
+        (T("Cohesive zone"), "glow",
+         T("The dashed lines mark where the ore softens (1200 °C) and melts (1400 °C). Softened ore lets little gas "
+           "through, so the shape of this zone steers the gas."),
+         [(T("Top, centre"), f"{cz[0][0]:.1f} m"), (T("Top, wall"), f"{cz[-1][0]:.1f} m"),
+          (T("Shape"), shape), (T("Pressure drop"), f"{kPa(d['dP'])} kPa")]),
+    ]
+    return lead, cols
+
+
+def split_gas(T, d, f, pf):
+    S = gas_ratio(f)
+    lead = T("The gas loses {p} kPa from the tuyeres to the top, and takes the easy way through the coke layers.",
+             p=kPa(d["dP"]))
+    if "cz" in S:
+        lead = T("The gas loses {p} kPa from the tuyeres to the top. In the cohesive zone {r} times as much gas per unit "
+                 "area passes through the coke as through the softened ore.", p=kPa(d["dP"]), r=f"{S['cz']:.2f}")
+    cols = [
+        (T("Layers and gas paths"), "glow",
+         T("Left picture: every cell is ore (rust) or coke (dark); the light lines are gas paths from the vector Ergun "
+           "equation through these layers."),
+         [(T("Coke / ore gas flux, shaft"), f"{S['shaft']:.2f}" if "shaft" in S else "–"),
+          (T("Coke / ore gas flux, cohesive zone"), f"{S['cz']:.2f}" if "cz" in S else "–")]),
+        (T("Gas speed"), "pale",
+         T("Middle picture: how fast the gas moves; light is fast. The top of the scale is the 98th percentile, so a "
+           "few cells can be faster."),
+         [(T("Top of the scale"), f"{pf['umax']:.1f} m/s")]),
+        (T("Gas pressure"), "cool",
+         T("Right picture: absolute gas pressure; light is high. The blast enters at the bottom and must push the gas "
+           "through the whole bed."),
+         [(T("Bottom"), f"{pf['pmax']:.0f} kPa"), (T("Top"), f"{pf['pmin']:.0f} kPa"),
+          (T("Drop, ring model"), f"{kPa(d['dP'])} kPa")]),
+    ]
+    return lead, cols
+
+
+def split_ai(T, p, now, best, eta_s, dP_s, angles, err, n):
+    angles = np.asarray(angles, float); eta_s = np.asarray(eta_s, float); dP_s = np.asarray(dP_s, float)
+    ib = int(np.argmax(eta_s)); i0 = int(np.argmin(np.abs(angles - now)))
+    lead = T("At an ore angle of {a}° the AI predicts top gas {t} °C and η<sub>CO</sub> {e}; for this blast the best "
+             "angle is {b}°.", a=f"{now:.2f}", t=f"{p['Ttop_mix']:.0f}", e=f"{p['eta']:.3f}", b=f"{best:.1f}")
+    cols = [
+        (T("The furnace now"), "hot",
+         T("The picture and the numbers are the AI's answer to the sliders, in milliseconds, instead of a 2D run of "
+           "a few minutes."),
+         [(T("Top gas, mixed"), f"{p['Ttop_mix']:.0f} °C"), ("η<sub>CO</sub>", f"{p['eta']:.3f}"),
+          (T("Pressure drop"), f"{p['dP']:.0f} kPa"), (T("Ore softens, centre / wall"), f"{p['cz0']:.1f} / {p['cz5']:.1f} m")]),
+        (T("Best ore angle"), "glow",
+         T("For the same blast the AI tries {n} ore angles and marks the one with the highest CO utilisation.",
+           n=len(angles)),
+         [(T("Best angle"), f"{best:.1f}°"), ("η<sub>CO</sub> " + T("at the best"), f"{eta_s[ib]:.3f}"),
+          ("η<sub>CO</sub> " + T("at yours"), f"{eta_s[i0]:.3f}"), (T("Pressure drop at the best"), f"{dP_s[ib]:.0f} kPa")]),
+        (T("How far to trust it"), "cool",
+         T("Trained on {n} runs of the 2D model. Mean error on 10 runs it never saw; outside the trained ranges it is "
+           "guessing.", n=n),
+         [(T("Top gas"), f"±{err['Ttop_mix']['mae']:.1f} °C"), ("η<sub>CO</sub>", f"±{err['eta']['mae']:.4f}"),
+          (T("Cohesive zone"), f"±{err['cz0']['mae']:.1f} m"), (T("Pressure drop"), f"±{err['dP']['mae']:.1f} kPa")]),
+    ]
+    return lead, cols
+
+
+def split_balances(T, bal, mass=None):
+    h = bal["heat"]; rem = h["supply_total"] - h["demand_total"]
+    lead = T("Per tonne of pig iron, carbon misses by {c} %, oxygen by {o} %, hydrogen by {h} % and iron by {f} %; "
+             "{r} % of the heat supply is left for the hearth and the tuyere coolers.",
+             c=f"{bal['C']['gap_pct']:+.2f}", o=f"{bal['O']['gap_pct']:+.2f}", h=f"{bal['H']['gap_pct']:+.2f}",
+             f=f"{bal['Fe']['gap_pct']:+.2f}", r=f"{100 * rem / h['supply_total']:.1f}")
+    cols = []
+    if mass:
+        mi, mo = mass["inn"], mass["out"]; tin, tout = sum(mi.values()), sum(mo.values())
+        cols.append((T("Mass"), "glow", T("Everything charged and blown in against everything that leaves, per tonne "
+                                          "of hot metal. Most of the mass out is top gas."),
+                     [(T("In"), f"{tin:,.0f} kg"), (T("Out"), f"{tout:,.0f} kg"),
+                      (T("Top gas"), f"{mo['top_gas']:,.0f} kg"), (T("Difference"), f"{100 * (tin - tout) / tin:+.1f} %")]))
+    cols.append((T("Elements"), "hot", T("For C, O, H and Fe: what comes in minus what goes out, as % of what comes "
+                                         "in. Close to zero means the model keeps that element."),
+                 [(el, f"{bal[el]['gap_pct']:+.2f} %") for el in ("C", "O", "H", "Fe")]))
+    cols.append((T("Heat"), "cool", T("Heat supplied (carbon and hydrogen burned, hot blast) against heat used. The "
+                                      "remainder leaves below the tuyeres, outside the 1D model."),
+                 [(T("Supply"), f"{h['supply_total']:,.0f} MJ/t"), (T("Demand"), f"{h['demand_total']:,.0f} MJ/t"),
+                  (T("Remainder"), f"{100 * rem / h['supply_total']:.1f} %")]))
+    return lead, cols

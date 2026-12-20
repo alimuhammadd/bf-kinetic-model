@@ -34,7 +34,8 @@ EX = importlib.reload(EX)   # a running server picks up a changed explain.py wit
 import castui as U
 U = importlib.reload(U)       # same for the drawing helpers
 from castui import C, at, read, tick
-from app_text import ZH
+import app_text; app_text = importlib.reload(app_text)
+ZH = app_text.ZH
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "bfkin", "data")
@@ -60,6 +61,36 @@ def explain_box(make, key):
             show(make())
         except Exception as ex:  # the panel must never break the page
             show(f'<div class=cap>{T("No explanation for this view.")} ({type(ex).__name__})</div>')
+
+
+def stick():
+    """Split screen: keep the left (input) column in view while the right side scrolls."""
+    if SPLIT:
+        show('<span class="stick1"></span><style>div[data-testid="stHorizontalBlock"]:has(.stick1) > div:first-child'
+             '{position:sticky;top:12px;align-self:flex-start;max-height:calc(100vh - 24px);overflow-y:auto;'
+             'overflow-x:hidden;padding-right:6px;padding-bottom:48px}</style>')
+
+
+def page_cols(classic, split=(1, 2.6)):
+    return st.columns(list(split if SPLIT else classic), gap="large")
+
+
+def lead_text(text):
+    show(f'<div style="font-size:19px;line-height:1.5;max-width:880px;margin:2px 0 22px;color:{C["txt"]}">{text}</div>')
+
+
+def read_cols(cols, title=None):
+    """'How to read' columns: (title, colour key, text, [(label, value)])."""
+    out = []
+    for ttl, ck, txt, facts in cols:
+        dl = "".join(f'<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;'
+                     f'border-top:1px solid rgba(255,255,255,.07)"><span class=cap style="font-size:13px">{a}</span>'
+                     f'<span style="font-weight:600;white-space:nowrap">{b}</span></div>' for a, b in facts)
+        out.append(f'<div style="flex:1 1 240px;min-width:0;padding-left:16px;border-left:3px solid {C[ck]}">'
+                   f'<div style="font-weight:600;font-size:17px;margin-bottom:6px">{ttl}</div>'
+                   f'<div style="font-size:14.5px;line-height:1.55;margin-bottom:10px">{txt}</div>{dl}</div>')
+    show((f'<div style="margin:6px 0 4px;font-weight:600;font-size:15px;color:{C["hot"]}">{title}</div>' if title else "")
+         + f'<div style="display:flex;flex-wrap:wrap;gap:28px;margin:8px 0 26px">{"".join(out)}</div>')
 
 
 PAGES = ["Overview", "1D run", "2D furnace", "Gas flow", "AI surrogate", "Validation", "Equations", "Balances"]
@@ -380,9 +411,15 @@ def burden_panel(sfx):
 # ================================================================================================ navigation
 if "page" not in st.session_state:
     st.session_state["page"] = "Overview"
-nav, note, lang = st.columns([5, 1.7, 0.75])
+nav, note, layc, lang = st.columns([5, 1.5, 1.05, 0.75])
 with lang:
     st.segmented_control("Language", ["EN", "中文"], default="EN", key="lang", label_visibility="collapsed")
+with layc:
+    st.segmented_control("Layout", ["split", "classic"], default="split", key="layout", label_visibility="collapsed",
+                         format_func=lambda k: T("Split") if k == "split" else T("Classic"),
+                         help=T("Split: inputs on the left, results and their explanation on the right. Classic: the "
+                                "earlier layout."))
+SPLIT = st.session_state.get("layout") != "classic"
 with nav:
     page = st.radio("Page", PAGES, key="page", horizontal=True, label_visibility="collapsed", format_func=T)
 if st.session_state.get("lang") == "中文":
@@ -393,13 +430,14 @@ with note:
 # ================================================================================================ Overview
 if page == "Overview":
     d = stored_2d()["kuwabara_1366"]
-    L, R_ = st.columns([1.05, 1.2], gap="large")
+    L, R_ = page_cols((1.05, 1.2), (1, 1.9))
     with L:
-        heading(T("A blast furnace,<br>rebuilt from<br>three papers"), 100)
+        stick()
+        heading(T("A blast furnace,<br>rebuilt from<br>three papers"), 64 if SPLIT else 100)
         lede(T("A kinetic model of the iron blast furnace, written from Muchi (1967) and Yagi &amp; Muchi (1970a, 1970b), "
                "then extended to two dimensions and taught to an AI. Every number on these pages comes out of the same "
                "Python model."))
-        b1, b2, _ = st.columns([1, 1.1, 1.2])
+        b1, b2, _ = st.columns([1, 1.1, 1.2]) if not SPLIT else st.columns([1, 1, 0.01])
         b1.button(T("Run the 1D model"), type="primary", on_click=go_to, args=("1D run",))
         b2.button(T("Open the 2D furnace"), on_click=go_to, args=("2D furnace",))
         steps = [("1967", "Muchi", T("Basic kinetic model: indirect reduction, solution loss, heat balance")),
@@ -412,6 +450,9 @@ if page == "Overview":
             f'<div><div class=w>{w}</div><div class=cap style="font-size:13.5px">{t}</div></div></div>'
             for i, (y, w, t) in enumerate(steps)) + "</div>")
     with R_:
+        if SPLIT:
+            ov_lead, ov_cols = EX.split_overview(T, d)
+            lead_text(ov_lead)
         cz0 = d["cz"][0][0]
         f0 = fine_field("kuwabara", 1366)
         show('<div style="display:flex;gap:38px;flex-wrap:wrap;margin:6px 0 4px">'
@@ -432,19 +473,19 @@ if page == "Overview":
         else:
             g = U.Geo(d["z"], d["R"]); P = U.Place(g, 40, 10, 860)
             show_stage(860, 930, P.img(ring_pic(d, "T")))
-    explain_box(lambda: EX.overview(T, d), "xpl0")
+        if SPLIT:
+            read_cols(ov_cols, T("How to read the picture"))
+            explain_box(lambda: EX.overview(T, d), "xpl0")
+    if not SPLIT:
+        explain_box(lambda: EX.overview(T, d), "xpl0")
 
 # ================================================================================================ 1D run
 elif page == "1D run":
-    L, R_ = st.columns([1, 2.5], gap="large")
+    L, R_ = page_cols((1, 2.5))
     with L:
-        lay = st.session_state.get("lay1", "split")
-        heading(T("Run the<br>1D model"), 52 if lay == "split" else 84)
-        lay = seg(T("Layout"), ["split", "classic"], "split", "lay1",
-                  fmt=lambda k: T("Split screen") if k == "split" else T("Classic"))
-        if lay == "split":
-            show('<span id="stick1"></span><style>div[data-testid="stHorizontalBlock"]:has(#stick1) > div:first-child'
-                 '{position:sticky;top:12px;align-self:flex-start;max-height:calc(100vh - 24px);overflow-y:auto}</style>')
+        lay = "split" if SPLIT else "classic"
+        stick()
+        heading(T("Run the<br>1D model"), 52 if SPLIT else 84)
         furnace = seg(T("Furnace (Muchi 1967)"), ["A", "D", "My"], "A", "f1",
                       fmt=lambda v: T("My furnace") if v == "My" else v)
         mix, level3, level2 = None, False, False
@@ -546,20 +587,12 @@ elif page == "1D run":
                       f=fu_lab, s=k_[1], c=T("converged") if r1["converged"] else T("NOT converged")) + '</div>'))
         if lay == "split":
             summ, rows_ = EX.split_1d(T, r1)
-            show(f'<div style="font-size:19px;line-height:1.5;max-width:880px;margin:2px 0 22px;color:{C["txt"]}">{summ}</div>')
+            lead_text(summ)
         show(U.stage(880, P.y(g.Z1) + max(66 + 21 * len(ZN), 140), inner))
         if lay == "split":
-            sw = [(T("Temperature, °C"), C["glow"]), (T("Reduction"), C["silver"]), (T("Gas composition"), C["hot"])]
-            cols_ = []
-            for (ttl, col), (txt_, facts_) in zip(sw, rows_):
-                dl = "".join(f'<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;'
-                             f'border-top:1px solid rgba(255,255,255,.07)"><span class=cap style="font-size:13px">{a}</span>'
-                             f'<span style="font-weight:600;white-space:nowrap">{b}</span></div>' for a, b in facts_)
-                cols_.append(f'<div style="flex:1 1 260px;min-width:0;padding-left:16px;border-left:3px solid {col}">'
-                              f'<div style="font-weight:600;font-size:17px;margin-bottom:6px">{ttl}</div>'
-                              f'<div style="font-size:14.5px;line-height:1.55;margin-bottom:10px">{txt_}</div>{dl}</div>')
-            show(f'<div style="margin:6px 0 4px;font-weight:600;font-size:15px;color:{C["hot"]}">{T("How to read the three charts")}</div>'
-                 f'<div style="display:flex;flex-wrap:wrap;gap:28px;margin:8px 0 26px">{"".join(cols_)}</div>')
+            read_cols([(t_, k_c, x_, f_) for (t_, k_c), (x_, f_) in zip(
+                [(T("Temperature, °C"), "glow"), (T("Reduction"), "silver"), (T("Gas composition"), "hot")], rows_)],
+                T("How to read the three charts"))
 
         df = pd.DataFrame({k: r1[k] for k in ("z", "T", "t", "fs", "fl", "x", "y", "w", "v", "p", "rho_b")})
         for k_r, v_r in r1["R"].items():
@@ -591,61 +624,63 @@ elif page == "1D run":
             components.html(hp, height=530)
         explain_box(lambda: EX.run1d(T, r1, f'{fu_lab}, {k_[1]}, {T("Productivity") if r1["prod"] else T("Plant")}'), "xpl1")
     # ---------------- reaction rates and results table
-    a, b = st.columns([1.45, 1], gap="large")
-    with a:
-        sec(T("Reaction rates"), T("Where each reaction happens, on the same depth scale as the furnace. Rates per m³ of bed."))
-        RR = r1["R"]; Hc = 520
-        lab = {"R1": "R1 FeO<sub>x</sub> + CO", "R5": "R5 FeO<sub>x</sub> + H₂", "R3": "R3 FeO(l) + C",
-               "R2": "R2 C + CO₂", "R4": "R4 CaCO₃", "R6": "R6 C + H₂O", "R8": "R8 SiO₂ + 2C"}
-        col = {"R1": C["hot"], "R5": C["cool"], "R3": C["glow"], "R2": C["glow"], "R4": C["silver"], "R6": C["cool"],
-               "R8": C["hot"]}
-        dsh = {"R1": False, "R5": False, "R3": True, "R2": False, "R4": True, "R6": False, "R8": True}
-        groups = [(T("Reduction of the ore, kgmol/m³·h"), ["R1", "R5", "R3"]),
-                  (T("Coke, limestone and silica, kgmol/m³·h"), ["R2", "R4", "R6", "R8"])]
-        html = ""
-        for title, ks in groups:
-            ks = [k for k in ks if k in RR and np.any(np.abs(RR[k]) > 0)]
-            vmax = max(float(np.max(RR[k])) for k in ks) * 1.05
-            html += U.depth_chart(300, Hc, H, r1["z"], [(RR[k], col[k], 1.8 if dsh[k] else 2.2, dsh[k]) for k in ks],
-                                  (0, vmax), title, [(lab[k], col[k], 2 if dsh[k] else 3, dsh[k]) for k in ks], leg_h=36)
-        show(f'<div style="position:relative;height:{Hc + 100}px">{depth_labels(H, Hc, 64)}<div style="position:absolute;'
-             f'left:50px;top:0;display:flex;gap:40px">{html}</div></div>')
-    with b:
-        sec(T("Results"), f'{fu_lab}, {k_[1]}, {T("Productivity") if r1["prod"] else T("Plant")}')
-        eta_h2 = tg["H2O"] / max(tg["H2"] + tg["H2O"], 1e-12)
-        rows = [[T("Production rate W<sub>p</sub> (t/h)"), f"{r1['Wp']:.1f} ({T('computed') if r1['prod'] else T('plant value')})"],
-                [T("Carbon ratio C<sub>r</sub> (kg C/t)"), f"{r1['Cr']:.1f}"],
-                [T("Coke rate (kg/t pig)"), f"{r1['W_coke'] / r1['W_hm'] * 1000:.0f}"],
-                [T("Top gas temperature"), f"{tg['T']:.0f} K = {tg['T'] - 273.15:.0f} °C"],
-                [T("Top gas CO / CO₂ / H₂ / H₂O"), f"{tg['CO']:.4f} / {tg['CO2']:.4f} / {tg['H2']:.4f} / {tg['H2O']:.4f}"],
-                [T("CO utilisation η<sub>CO</sub>"), f"{eta:.4f}"], [T("H₂ utilisation η<sub>H2</sub>"), f"{eta_h2:.4f}"],
-                [T("Ore reduction at the tuyeres f<sub>s</sub>"), f"{r1['fs'][-1]:.4f}"],
-                [T("Limestone decomposed at the tuyeres f<sub>l</sub>"), f"{r1['fl'][-1]:.3f}"],
-                [T("Gas pressure, tuyere / top (×10⁴ kg/m²)"), f"{r1['p'][-1] / 1e4:.3f} / {r1['p'][0] / 1e4:.3f}"],
-                [T("Flame temperature"), f"{r1['T_flame']:.0f} K"], [T("Tuyere gas temperature T<sub>m</sub>"), f"{r1['T_m']:.0f} K"],
-                [T("Wall coefficient U (kcal/m²·h·K)"), f"{r1['U']:.2f}"]]
-        if r1.get("Si") is not None:
-            rows.append([T("Si in pig iron (wt%)"), f"{r1['Si']:.3f}"])
-        if r1.get("mix"):
-            mi = r1["mix"]
-            rows += [[T("My furnace: ore charged (t/h)"), f"{mi['W_ore'] / 1000:.1f} ({T('furnace A')} 230.6)"],
-                     [T("My furnace: limestone (t/h)"), f"{mi['W_lime'] / 1000:.2f} ({T('furnace A')} 11.23)"],
-                     [T("My furnace: slag (t/h)"), f"{mi['Ws'] / 1000:.1f} ({T('furnace A')} 49.0)"],
-                     [T("My furnace: melting temperature"), f"{r1['T_melt'] - 273.15:.0f} °C"]]
-        show(U.table([T("Quantity"), T("Value")], rows))
-    if k_[0] != "My" and k_[1] == "1967" and abs(k_[2] - S.configure(k_[0], "1967").Tb) < 1e-6:
-        with st.expander(T("Compare with Muchi (1967) Fig. 6 / Fig. 7")):
-            from bfkin import muchi_validation as MV
-            fig, ax = plt.subplots(figsize=(11, 8), layout="constrained")
-            MV.draw_overlay(ax, run_muchi_1967(k_[0]), k_[0])
-            st.pyplot(fig)
+    with (R_ if SPLIT else st.container()):
+        a, b = st.columns([1.45, 1], gap="large") if not SPLIT else (st.container(), st.container())
+        with a:
+            sec(T("Reaction rates"), T("Where each reaction happens, on the same depth scale as the furnace. Rates per m³ of bed."))
+            RR = r1["R"]; Hc = 520
+            lab = {"R1": "R1 FeO<sub>x</sub> + CO", "R5": "R5 FeO<sub>x</sub> + H₂", "R3": "R3 FeO(l) + C",
+                   "R2": "R2 C + CO₂", "R4": "R4 CaCO₃", "R6": "R6 C + H₂O", "R8": "R8 SiO₂ + 2C"}
+            col = {"R1": C["hot"], "R5": C["cool"], "R3": C["glow"], "R2": C["glow"], "R4": C["silver"], "R6": C["cool"],
+                   "R8": C["hot"]}
+            dsh = {"R1": False, "R5": False, "R3": True, "R2": False, "R4": True, "R6": False, "R8": True}
+            groups = [(T("Reduction of the ore, kgmol/m³·h"), ["R1", "R5", "R3"]),
+                      (T("Coke, limestone and silica, kgmol/m³·h"), ["R2", "R4", "R6", "R8"])]
+            html = ""
+            for title, ks in groups:
+                ks = [k for k in ks if k in RR and np.any(np.abs(RR[k]) > 0)]
+                vmax = max(float(np.max(RR[k])) for k in ks) * 1.05
+                html += U.depth_chart(300, Hc, H, r1["z"], [(RR[k], col[k], 1.8 if dsh[k] else 2.2, dsh[k]) for k in ks],
+                                      (0, vmax), title, [(lab[k], col[k], 2 if dsh[k] else 3, dsh[k]) for k in ks], leg_h=36)
+            show(f'<div style="position:relative;height:{Hc + 100}px">{depth_labels(H, Hc, 64)}<div style="position:absolute;'
+                 f'left:50px;top:0;display:flex;gap:40px">{html}</div></div>')
+        with b:
+            sec(T("Results"), f'{fu_lab}, {k_[1]}, {T("Productivity") if r1["prod"] else T("Plant")}')
+            eta_h2 = tg["H2O"] / max(tg["H2"] + tg["H2O"], 1e-12)
+            rows = [[T("Production rate W<sub>p</sub> (t/h)"), f"{r1['Wp']:.1f} ({T('computed') if r1['prod'] else T('plant value')})"],
+                    [T("Carbon ratio C<sub>r</sub> (kg C/t)"), f"{r1['Cr']:.1f}"],
+                    [T("Coke rate (kg/t pig)"), f"{r1['W_coke'] / r1['W_hm'] * 1000:.0f}"],
+                    [T("Top gas temperature"), f"{tg['T']:.0f} K = {tg['T'] - 273.15:.0f} °C"],
+                    [T("Top gas CO / CO₂ / H₂ / H₂O"), f"{tg['CO']:.4f} / {tg['CO2']:.4f} / {tg['H2']:.4f} / {tg['H2O']:.4f}"],
+                    [T("CO utilisation η<sub>CO</sub>"), f"{eta:.4f}"], [T("H₂ utilisation η<sub>H2</sub>"), f"{eta_h2:.4f}"],
+                    [T("Ore reduction at the tuyeres f<sub>s</sub>"), f"{r1['fs'][-1]:.4f}"],
+                    [T("Limestone decomposed at the tuyeres f<sub>l</sub>"), f"{r1['fl'][-1]:.3f}"],
+                    [T("Gas pressure, tuyere / top (×10⁴ kg/m²)"), f"{r1['p'][-1] / 1e4:.3f} / {r1['p'][0] / 1e4:.3f}"],
+                    [T("Flame temperature"), f"{r1['T_flame']:.0f} K"], [T("Tuyere gas temperature T<sub>m</sub>"), f"{r1['T_m']:.0f} K"],
+                    [T("Wall coefficient U (kcal/m²·h·K)"), f"{r1['U']:.2f}"]]
+            if r1.get("Si") is not None:
+                rows.append([T("Si in pig iron (wt%)"), f"{r1['Si']:.3f}"])
+            if r1.get("mix"):
+                mi = r1["mix"]
+                rows += [[T("My furnace: ore charged (t/h)"), f"{mi['W_ore'] / 1000:.1f} ({T('furnace A')} 230.6)"],
+                         [T("My furnace: limestone (t/h)"), f"{mi['W_lime'] / 1000:.2f} ({T('furnace A')} 11.23)"],
+                         [T("My furnace: slag (t/h)"), f"{mi['Ws'] / 1000:.1f} ({T('furnace A')} 49.0)"],
+                         [T("My furnace: melting temperature"), f"{r1['T_melt'] - 273.15:.0f} °C"]]
+            show(U.table([T("Quantity"), T("Value")], rows))
+        if k_[0] != "My" and k_[1] == "1967" and abs(k_[2] - S.configure(k_[0], "1967").Tb) < 1e-6:
+            with st.expander(T("Compare with Muchi (1967) Fig. 6 / Fig. 7")):
+                from bfkin import muchi_validation as MV
+                fig, ax = plt.subplots(figsize=(11, 8), layout="constrained")
+                MV.draw_overlay(ax, run_muchi_1967(k_[0]), k_[0])
+                st.pyplot(fig)
 
 # ================================================================================================ 2D furnace
 elif page == "2D furnace":
     runs = stored_2d()
-    L, R_ = st.columns([1, 2.3], gap="large")
+    L, R_ = page_cols((1, 2.3))
     with L:
-        heading(T("Inside<br>furnace A"), 96)
+        stick()
+        heading(T("Inside<br>furnace A"), 56 if SPLIT else 96)
         lede(T("Computed ring by ring through layered ore and coke. The burden comes down and the gas goes up; "
                "dashed lines mark where the ore softens and where it melts."))
         src = seg(T("Case"), ["Stored run", "New case", "My furnace"], "Stored run", "src2", fmt=T)
@@ -711,6 +746,9 @@ elif page == "2D furnace":
                 + ([(T("Solved in"), f'{d["secs"]:.0f} s', None)] if d.get("secs") else [])) + fs_note)
     if d is not None:
         with R_:
+            if SPLIT:
+                s2_lead, s2_cols = EX.split_2d(T, d, label)
+                lead_text(s2_lead)
             g = U.Geo(d["z"], d["R"]); P = U.Place(g, 110, 190, 740)
             Tt = np.asarray(d["Ttop"]); xe = np.asarray(d["xe"]); xm = np.sqrt(0.5 * (xe[1:] ** 2 + xe[:-1] ** 2))
             RT = g.r(0); lo_, hi_ = min(Tt.min(), d["Ttop1d"]) - 15, max(Tt.max(), d["Ttop1d"]) + 15
@@ -774,40 +812,46 @@ elif page == "2D furnace":
                 pic_ = band_pic(d) if field == "bands" else ring_pic(d, field, contours="cz" in lay)
                 show_stage(880, P.y(g.Z1) + (124 if field == "bands" else 96), P.img(pic_) + inner)
         # ---------------- ring by ring
-        sec(T("Ring by ring"), T("Ring 1 is the centre, ring 6 the wall. Equal-area rings; the burden, voidage and gas "
-                                 "share come out of the 2D model."))
-        a, b = st.columns([1.35, 1], gap="large")
-        with a:
-            rows = [[f"{j + 1}" + (T(" centre") if j == 0 else T(" wall") if j == 5 else ""),
-                     f"{xe[j]:.2f}–{xe[j + 1]:.2f}", f"{d['Xc'][j]:.3f}",
-                     f"{1000 * d['dp'][j]:.1f}" if d['dp'][j] < 1 else f"{d['dp'][j]:.1f}",
-                     f"{d['eps'][j]:.3f}", f"{100 * d['share_top'][j]:.1f} %", f"{d['Ttop'][j]:.0f} °C", f"{d['cz'][j][0]:.1f} m"]
-                    for j in range(6)]
-            show(U.table([T("Ring"), "r/R", T("Coke fraction"), "d<sub>p</sub> (mm)", T("Voidage"), T("Gas share at top"),
-                          T("Top gas"), T("Cohesive zone top")], rows))
-            fr = [dict(ring=j + 1, z=zz, gas_T=d["T"][j][i], solid_t=d["t"][j][i], fs=d["fs"][j][i], eta=d["co"][j][i])
-                  for j in range(6) for i, zz in enumerate(d["z"])]
-            st.download_button(T("Download the 2D fields (CSV)"), csv_bytes(pd.DataFrame(fr)), "fields_2d.csv", "text/csv")
-        with b:
-            zz = np.asarray(d["z"]); t = np.asarray(d["t"])
-            svg, X_, Y_ = U.line_chart(520, 330, [(d["t1d"], -zz, C["cool"], 1.8, True), (t[0], -zz, C["glow"], 2.6, False),
-                                                  (t[-1], -zz, C["hot"], 1.8, False)],
-                                       xr=(0, 1600), yr=(-25.25, 0), xlab=T("Solid temperature, °C"), ylab=T("Depth, m"),
-                                       yticks=[-25, -20, -15, -10, -5, 0])
-            for v in (25, 20, 15, 10, 5, 0):
-                svg = svg.replace(f'>-{v}<', f'>{v}<')
-            show(f'<div style="font-weight:600;margin-bottom:4px">{T("Solid temperature, 2D against 1D")}</div>'
-                 f'<div class=cap style="margin-bottom:8px">{U.legend([(T("centre ring"), C["glow"], 3, False), (T("wall ring"), C["hot"], 2, False), (T("1D model"), C["cool"], 2, True)])}</div>'
-                 + svg)
+        with (R_ if SPLIT else st.container()):
+            if SPLIT:
+                read_cols(s2_cols, T("How to read the picture"))
+                explain_box(lambda: EX.furnace2d(T, d, label), "xpl2")
+            sec(T("Ring by ring"), T("Ring 1 is the centre, ring 6 the wall. Equal-area rings; the burden, voidage and gas "
+                                     "share come out of the 2D model."))
+            a, b = st.columns([1.35, 1], gap="large") if not SPLIT else (st.container(), st.container())
+            with a:
+                rows = [[f"{j + 1}" + (T(" centre") if j == 0 else T(" wall") if j == 5 else ""),
+                         f"{xe[j]:.2f}–{xe[j + 1]:.2f}", f"{d['Xc'][j]:.3f}",
+                         f"{1000 * d['dp'][j]:.1f}" if d['dp'][j] < 1 else f"{d['dp'][j]:.1f}",
+                         f"{d['eps'][j]:.3f}", f"{100 * d['share_top'][j]:.1f} %", f"{d['Ttop'][j]:.0f} °C", f"{d['cz'][j][0]:.1f} m"]
+                        for j in range(6)]
+                show(U.table([T("Ring"), "r/R", T("Coke fraction"), "d<sub>p</sub> (mm)", T("Voidage"), T("Gas share at top"),
+                              T("Top gas"), T("Cohesive zone top")], rows))
+                fr = [dict(ring=j + 1, z=zz, gas_T=d["T"][j][i], solid_t=d["t"][j][i], fs=d["fs"][j][i], eta=d["co"][j][i])
+                      for j in range(6) for i, zz in enumerate(d["z"])]
+                st.download_button(T("Download the 2D fields (CSV)"), csv_bytes(pd.DataFrame(fr)), "fields_2d.csv", "text/csv")
+            with b:
+                zz = np.asarray(d["z"]); t = np.asarray(d["t"])
+                svg, X_, Y_ = U.line_chart(520, 330, [(d["t1d"], -zz, C["cool"], 1.8, True), (t[0], -zz, C["glow"], 2.6, False),
+                                                      (t[-1], -zz, C["hot"], 1.8, False)],
+                                           xr=(0, 1600), yr=(-25.25, 0), xlab=T("Solid temperature, °C"), ylab=T("Depth, m"),
+                                           yticks=[-25, -20, -15, -10, -5, 0])
+                for v in (25, 20, 15, 10, 5, 0):
+                    svg = svg.replace(f'>-{v}<', f'>{v}<')
+                show(f'<div style="font-weight:600;margin-bottom:4px">{T("Solid temperature, 2D against 1D")}</div>'
+                     f'<div class=cap style="margin-bottom:8px">{U.legend([(T("centre ring"), C["glow"], 3, False), (T("wall ring"), C["hot"], 2, False), (T("1D model"), C["cool"], 2, True)])}</div>'
+                     + svg)
     if d is not None:
-        explain_box(lambda: EX.furnace2d(T, d, label), "xpl2")
+        if not SPLIT:
+            explain_box(lambda: EX.furnace2d(T, d, label), "xpl2")
 
 # ================================================================================================ Gas flow
 elif page == "Gas flow":
     runs = stored_2d()
-    L, R_ = st.columns([1, 2.3], gap="large")
+    L, R_ = page_cols((1, 2.3))
     with L:
-        heading(T("Where<br>the gas<br>goes"), 88)
+        stick()
+        heading(T("Where<br>the gas<br>goes"), 56 if SPLIT else 88)
         lede(T("Every cell is ore or coke. The gas takes the easy way through the coke, and through the coke slits in "
                "the cohesive zone, where softened ore lets little through."))
         opts = list(BURDEN_SHORT) + (["live"] if st.session_state.get("r2") is not None else [])
@@ -829,6 +873,9 @@ elif page == "Gas flow":
             dref = runs[f"{ch}_1366"]; f = fine_field(ch, 1366); tag = ch
         with st.spinner(T("Drawing the layers…")):
             pf = pic_fine(tag, f, np.asarray(dref["z"]), np.asarray(dref["R"]))
+        if SPLIT:
+            gf_lead, gf_cols = EX.split_gas(T, dref, f, pf)
+            lead_text(gf_lead)
         g = U.Geo(dref["z"], dref["R"])
         PL = U.Place(g, 96, 10, 850)
         PU = U.Place(g, 510, 300, 440); PP = U.Place(g, PU.l + PU.w + 36, 300, 440)
@@ -848,14 +895,19 @@ elif page == "Gas flow":
                        under=PL.img(pf["layers_plain"], glow=False))
         else:
             show_stage(880, 880, PL.img(pf["layers"], glow=False) + inner)
-    explain_box(lambda: EX.gasflow(T, dref, f), "xpl3")
+        if SPLIT:
+            read_cols(gf_cols, T("How to read the three pictures"))
+            explain_box(lambda: EX.gasflow(T, dref, f), "xpl3")
+    if not SPLIT:
+        explain_box(lambda: EX.gasflow(T, dref, f), "xpl3")
 
 # ================================================================================================ AI surrogate
 elif page == "AI surrogate":
     sg = surrogate(); e = sg.m["test_errors"]; tmpl = stored_2d()["kuwabara_1366"]
-    L, R_ = st.columns([1, 2.3], gap="large")
+    L, R_ = page_cols((1, 2.3))
     with L:
-        heading(T("Ask the<br>AI furnace"), 88)
+        stick()
+        heading(T("Ask the<br>AI furnace"), 56 if SPLIT else 88)
         lede(T("A Gaussian-process model trained on {n} runs of the 2D model. Move a slider and the whole furnace answers "
                "in milliseconds, inside the trained range.", n=sg.m['n_train']))
         rg = {i[0]: (i[2], i[3]) for i in SG.INPUTS}
@@ -879,6 +931,9 @@ elif page == "AI surrogate":
     eta_s = np.array([q["eta"] for q in Q]); dP_s = np.array([q["dP"] for q in Q])
     best = float(angles[int(np.argmax(eta_s))])
     with R_:
+        if SPLIT:
+            ai_lead, ai_cols = EX.split_ai(T, p, a_, best, eta_s, dP_s, angles, e, sg.m["n_train"])
+            lead_text(ai_lead)
         g = U.Geo(tmpl["z"], tmpl["R"]); P = U.Place(g, 30, 10, 800)
         c1, X1, Y1 = U.line_chart(420, 250, [(angles, eta_s, C["hot"], 2.8, False)], xr=(21.5, 33),
                                   xlab=T("Ore angle of repose, deg (coke 25°)"), ylab="η CO")
@@ -905,6 +960,8 @@ elif page == "AI surrogate":
                  + at(P.l - 40, P.y(g.Z1) + 10, U.bands_key(430, T("Gas temperature bands")) if field == "bands"
                       else U.colour_key(field, 300, T(U.FIELDS[field][0]))))
         show(U.stage(880, P.y(g.Z1) + 96, inner))
+        if SPLIT:
+            read_cols(ai_cols, T("How to read the answer"))
         b1, b2 = st.columns([1, 1.6])
         chk = b1.button(T("Check {a}° with the 2D model", a=f"{best:.1f}"), type="primary")
         chk_now = b2.button(T("Check the current case ({a}°) with the 2D model", a=f"{a_:.2f}"))
@@ -926,216 +983,223 @@ elif page == "AI surrogate":
             show(f'<div class=sec style="font-size:30px">{T("AI against the 2D model at {a}°", a=f"{ang:.2f}")}</div>'
                  + U.table([T("Output"), T("AI surrogate "), T("2D model"), T("AI − 2D")], rows)
                  + f'<div class=cap style="margin-top:8px">{T("The 2D result is also on the pages 2D furnace (New case) and Gas flow (Last 2D run).")}</div>')
-    explain_box(lambda: EX.ai(T, p, a_, best, eta_s, dP_s, angles, e, sg.m["n_train"]), "xpl4")
+        if SPLIT:
+            explain_box(lambda: EX.ai(T, p, a_, best, eta_s, dP_s, angles, e, sg.m["n_train"]), "xpl4")
+    if not SPLIT:
+        explain_box(lambda: EX.ai(T, p, a_, best, eta_s, dP_s, angles, e, sg.m["n_train"]), "xpl4")
 
 # ================================================================================================ Validation
 elif page == "Validation":
-    heading(T("Model against<br>the papers"), 88)
-    part = seg(T("Paper"), ["Muchi 1967", "Yagi & Muchi 1970a", "Three stages", "Yagi & Muchi 1970b", "More studies",
-                            "Ferrous materials"],
-               "Yagi & Muchi 1970b", "vpart", fmt=T)
-    if part == "Ferrous materials":
-        sec(T("One particle of pellet, sinter and lump ore against Heikkilä et al."),
-            T("Reduction degree in the gas of their Table 2, 300 min at each temperature. Solid: this model "
-              "(particle.py: pellets with the rate of Muchi 1967, sinter with Usui et al. 1991, lump ore with the pellet "
-              "rate times a factor fitted to these lump curves). Dashed: Heikkilä et al., Fig. 3, read from the figure "
-              "(about ±1 % point)."))
-        hk = heikkila_curves()
-        cols_ = st.columns(4, gap="medium")
-        colr = {"P": "#cfd3d6", "S": C["glow"], "L": C["cool"]}
-        for col, T_ in zip(cols_, ("700", "800", "900", "1000")):
-            ser = []
-            for kk in "PSL":
-                ser.append((hk["tm"], hk["model"][T_][kk], colr[kk], 2.4, False))
-                ex = [(a, b) for a, b in zip(hk["t"], hk["exp"][T_][kk]) if b is not None]
-                ser.append(([a for a, _ in ex], [b for _, b in ex], colr[kk], 1.6, True))
-            svg, _, _ = U.line_chart(300, 230, ser, xr=(0, 300), yr=(0, 100 if T_ == "1000" else 60 if T_ == "900" else 40),
-                                     xlab=T("Time (min)"), ylab=T("Reduction degree (%)"), xticks=[0, 100, 200, 300])
-            with col:
-                show(f'<div class=cap style="font-size:15px;color:{C["txt"]};margin-bottom:6px">{T_} °C</div>' + svg)
-        show(U.legend([(T("Pellets"), colr["P"], 3, False), (T("Sinter"), colr["S"], 3, False), (T("Lump ore"), colr["L"], 3, False),
-                       (T("Heikkilä et al., Fig. 3"), C["dim"], 2, True)]))
-        rm = hk["rms"]
-        show('<div class=cap style="font-size:14px;line-height:1.6;max-width:1100px;margin-top:10px">' + T(
-            "Root-mean-square difference: pellets {p}, sinter {s} % points (no fitting; the papers' rates), lump ore {l} % "
-            "points (fitted). The model has lump ore slowest at every temperature and sinter fastest at 800–900 °C, as in "
-            "the experiments. At 700 °C the experiments have pellets ahead of sinter; the model puts sinter slightly "
-            "ahead, so the order there is not reproduced. At 700–800 °C the model passes the wüstite plateau (≈ 30 %) that "
-            "the experiments stop at: the gas is close to the magnetite / wüstite boundary and the smoothed equilibrium "
-            "of the model lets it go on.", p=f"{rm['P']:.1f}", s=f"{rm['S']:.1f}", l=f"{rm['L']:.1f}") + '</div>')
-    elif part == "More studies":
-        sec(T("Pre-reduced burden, Yagi &amp; Muchi (1970b) Fig. 11"),
-            T("Part of the ore charged already reduced (f<sub>s0</sub>). ξ<sub>p</sub>: rise of the production rate, "
-              "ζ<sub>c</sub>: coke saved, both in % of the standard case. Solid: this model (productivity mode); dashed: "
-              "the paper's Fig. 11, read from the figure. The model converged up to f<sub>s0</sub> = 0.4."))
-        fr = repro("fs0"); F11 = PD.FIG11_1970B
-        if fr:
-            w0, c0 = fr[0]["Wp"], fr[0]["Cr"]
-            mx = [r_["x"] for r_ in fr]
-            xi = [100 * (r_["Wp"] / w0 - 1) for r_ in fr]; ze = [100 * (1 - r_["Cr"] / c0) for r_ in fr]
-            svg, _, _ = U.line_chart(560, 280, [(mx, xi, C["hot"], 2.6, False), (F11["fs0"], F11["xi_p"], C["hot"], 1.6, True),
-                                                (mx, ze, C["cool"], 2.6, False), (F11["fs0"], F11["zeta_c"], C["cool"], 1.6, True)],
-                                     xr=(0, 1), yr=(0, 75), xlab=T("Pre-reduction fs0 of the charged ore"), ylab="%", dots=True)
-            show(svg + U.legend([(T("ξp, production rate"), C["hot"], 3, False), (T("ζc, coke saved"), C["cool"], 3, False),
-                                 (T("dashed: paper"), C["dim"], 2, True)]))
-            show('<div class=cap style="font-size:14px;max-width:1000px;margin-top:6px">' + T(
-                "At f<sub>s0</sub> = 0.2 the model gives ξ<sub>p</sub> {a} % and ζ<sub>c</sub> {b} % (paper 17 and 15 %); at 0.4 "
-                "{c} % and {d} % (paper 35 and 26 %). Same direction, smaller at low pre-reduction.",
-                a=f"{xi[1]:.1f}", b=f"{ze[1]:.1f}", c=f"{xi[2]:.1f}", d=f"{ze[2]:.1f}") + '</div>')
-        sec(T("Rate constants k₁ and k₂, Yagi &amp; Muchi (1970b) section VI"),
-            T("The paper tries several published rate constants and reports the trend in words (no figure values to "
-              "compare). Model: productivity mode, furnace A."))
-        k1r, k2r = repro("k1"), repro("k2")
-        cc1, cc2 = st.columns(2, gap="large")
-        if k1r:
-            with cc1:
-                ex_ = [r_["x"] for r_ in k1r]
-                sv, _, _ = U.line_chart(420, 220, [(ex_, [r_["Wp"] for r_ in k1r], C["hot"], 2.6, False)],
-                                        xlab=T("Activation energy of k₁ (kcal/mol), Eqs. 32–36"), ylab="Wp, t/h", dots=True)
-                show(sv + '<div class=cap style="font-size:14px;margin-top:6px">' + T(
-                    "Paper: a k₁ with a higher activation energy gives a higher W<sub>p</sub> and a lower C<sub>r</sub>. "
-                    "Model: W<sub>p</sub> {a} → {b} t/h, C<sub>r</sub> {c} → {d} kg C/t. Same direction, small effect.",
-                    a=f"{k1r[0]['Wp']:.1f}", b=f"{k1r[-1]['Wp']:.1f}", c=f"{k1r[0]['Cr']:.0f}", d=f"{k1r[-1]['Cr']:.0f}") + '</div>')
-        if k2r:
-            with cc2:
-                lx = [np.log10(r_["x"]) for r_ in k2r]
-                sv, _, _ = U.line_chart(420, 220, [(lx, [r_["Wp"] for r_ in k2r], C["cool"], 2.6, False)],
-                                        xlab=T("log₁₀ of the frequency factor of k₂ (E = 59 kcal/mol)"), ylab="Wp, t/h",
-                                        xticks=[11, 12, 13], dots=True)
-                show(sv + '<div class=cap style="font-size:14px;margin-top:6px">' + T(
-                    "Paper: k₂ from 10¹¹ to 10¹³ hardly changes the productivity. Model: W<sub>p</sub> {a} → {b} t/h "
-                    "({c} %), so the model is somewhat more sensitive to the solution-loss rate.",
-                    a=f"{k2r[0]['Wp']:.1f}", b=f"{k2r[-1]['Wp']:.1f}", c=f"{100 * (k2r[-1]['Wp'] / k2r[0]['Wp'] - 1):+.1f}") + '</div>')
-        sec(T("Silicon in the hot metal, Yagi &amp; Muchi (1970a) Fig. 1"),
-            T("Silica reduction (R8) from the melt-down level (20.5 m, 1673 K) to the tuyeres (23.0 m), for three melt "
-              "temperatures t₁ at the tuyeres. Lines: this model. Rings: the paper's values at the tuyere level, read from "
-              "Fig. 1."))
-        sir = repro("y70a_F1"); F1 = PD.FIG1_1970A
-        if sir:
-            cols3 = ["#cfd3d6", C["glow"], C["hot"]]
-            ser = []; rows_ = []; pts_ = []; ends_ = []
-            for (tk, v), col_ in zip(sorted(sir.items(), key=lambda kv: float(kv[0])), cols3):
-                ser.append((v["z"], v["Si"], col_, 2.6, False))
-                pv = F1[float(tk)]
-                pts_.append((v["z"][-1], pv["Si"], col_)); ends_.append(v["Si"][-1])
-                rows_.append((f"{float(tk):.0f} K", f'{v["Si"][-1]:.2f}', f'{pv["Si"]:.2f}', f'{v["f"][-1]:.3f}', f'{pv["f_Si"]:.3f}'))
-            sv, Xs, Ys = U.line_chart(520, 260, ser, xr=(0, 2.6), yr=(0, 1.0), xlab=T("Distance below the melt-down level (m)"),
-                                      ylab=T("Si in hot metal (%)"))
-            sv = sv.replace("</svg>", "".join(f'<circle cx="{Xs(a):.1f}" cy="{Ys(b):.1f}" r="6" fill="{C["slag"]}" stroke="{c_}" '
-                                              f'stroke-width="2.5" />' for a, b, c_ in pts_) + "</svg>")
-            tbl = U.table(["t₁", T("Si, model"), T("Si, paper"), T("f<sub>Si</sub>, model"), T("f<sub>Si</sub>, paper")], rows_)
-            ca, cb_ = st.columns([1.1, 1], gap="large")
-            with ca:
-                show(sv)
-            with cb_:
-                show(tbl + '<div class=cap style="font-size:14px;margin-top:10px">' + T(
-                    "The rise with the melt temperature matches the paper (×{a} from 1822 to 1922 K in the model, ×{b} in "
-                    "the paper), but the level is about twice the paper's. The reason has not been traced yet.",
-                    a=f"{ends_[-1] / ends_[0]:.2f}",
-                    b=f"{F1[1922.0]['Si'] / F1[1822.0]['Si']:.2f}") + '</div>')
-        sec(T("Not reproduced: Yagi &amp; Muchi (1970a) Figs. 2–3"),
-            T("The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42) and studies its effect. This model "
-              "computes η<sub>H2</sub> from the rates instead (about 0.24), so those two figures are not redrawn here; it is "
-              "also one reason the Table 2 values differ."))
-    elif part == "Muchi 1967":
-        sec(T("Profiles of furnaces A and D on Muchi (1967) Figs. 6 and 7"),
-            T("Grey: the published figures. Colour: this model, stage 1967, same input data. About 30 s per furnace."))
-        if st.button(T("Draw the Muchi (1967) comparison"), type="primary") or st.session_state.get("muchi"):
-            st.session_state["muchi"] = True
-            from bfkin import muchi_validation as MV
-            cA, cD = st.columns(2, gap="large")
-            for col, fu in ((cA, "A"), (cD, "D")):
-                with col, st.spinner(f"{T('Furnace')} {fu}…"):
-                    fig, ax = plt.subplots(figsize=(8, 6.4), layout="constrained")
-                    MV.draw_overlay(ax, run_muchi_1967(fu), fu)
-                    st.pyplot(fig)
-    elif part == "Yagi & Muchi 1970a":
-        sec(T("Yagi &amp; Muchi (1970a), Table 2"),
-            T("Furnace A in productivity mode, Fb = 2942.2 Nm³/min, P0 = 2.033×10⁴ kg/m², heat-transfer coefficient from "
-              "Eq. (12) single particle or Eq. (13) packed bed. Model values computed with this program (stored run)."))
-        t2 = repro("y70a_T2"); pp = PD.TABLE2_1970A
-        if t2:
-            items = [("Wo", T("Ore charged W<sub>o</sub> (t/h)"), "{:.1f}"), ("Wc", T("Coke W<sub>c</sub> (t/h)"), "{:.1f}"),
-                     ("Cr", T("Carbon ratio C<sub>r</sub> (kg C/t)"), "{:.1f}"), ("Wp", T("Production rate W<sub>p</sub> (t/h)"), "{:.1f}"),
-                     ("x0", T("Top gas CO"), "{:.4f}"), ("y0", T("Top gas CO₂"), "{:.4f}"), ("w0", T("Top gas H₂"), "{:.4f}"),
-                     ("v0", T("Top gas H₂O"), "{:.4f}"), ("T0", T("Top gas temperature (K)"), "{:.1f}"),
-                     ("eta_H2", T("H₂ utilisation η<sub>H2</sub>"), "{:.3f}")]
-            rows = [[lab, fm.format(pp["Eq. (12)"][q]), f'<span style="color:{C["hot"]}">{fm.format(t2["Eq. (12)"][q])}</span>',
-                     fm.format(pp["Eq. (13)"][q]), f'<span style="color:{C["hot"]}">{fm.format(t2["Eq. (13)"][q])}</span>']
-                    for q, lab, fm in items]
-            a, b = st.columns([1.5, 1], gap="large")
-            with a:
-                show(U.table([T("Quantity"), T("Paper Eq. 12"), T("Model Eq. 12"), T("Paper Eq. 13"), T("Model Eq. 13")], rows))
-            with b:
-                m12, m13 = t2["Eq. (12)"], t2["Eq. (13)"]
-                show('<div class=cap style="font-size:14px;line-height:1.6;margin-top:8px">' + T(
-                    "The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42) as a boundary condition; in this model "
-                    "it is a result. Switching from Eq. (12) to Eq. (13): paper W<sub>p</sub> {pw}, C<sub>r</sub> {pc}, T0 {pt}; "
-                    "model W<sub>p</sub> {mw}, C<sub>r</sub> {mc}, T0 {mt}.",
-                    pw=f"{pp['Eq. (13)']['Wp'] - pp['Eq. (12)']['Wp']:+.1f} t/h", pc=f"{pp['Eq. (13)']['Cr'] - pp['Eq. (12)']['Cr']:+.1f} kg/t",
-                    pt=f"{pp['Eq. (13)']['T0'] - pp['Eq. (12)']['T0']:+.1f} K", mw=f"{m13['Wp'] - m12['Wp']:+.1f} t/h",
-                    mc=f"{m13['Cr'] - m12['Cr']:+.1f} kg/t", mt=f"{m13['T0'] - m12['T0']:+.1f} K") + '</div>')
-    elif part == "Three stages":
-        sec(T("What each paper changes"), T("The same furnace, as charged (plant mode), with the model options of each paper. Stored runs."))
-        stg = repro("stages") or {}
-        rows = []
-        for fu in "AD":
-            for s_ in ("1967", "1970a", "1970b"):
-                v = stg.get(f"{fu}_{s_}")
-                if v:
-                    rows.append([f"{fu} · {s_}", f"{v['T0']:.1f}", f"{v['x0']:.4f}", f"{v['y0']:.4f}",
-                                 f"{v['y0'] / (v['x0'] + v['y0']):.4f}", f"{v['fs_end']:.4f}", f"{v['p_tuy'] / 1e4:.3f}"])
-        show(U.table([T("Furnace") + " · " + T("Stage"), T("Top gas T0 (K)"), T("Top gas CO"), T("Top gas CO₂"),
-                      "η<sub>CO</sub>", T("f<sub>s</sub> at tuyeres"), T("Pressure at tuyeres (×10⁴ kg/m²)")], rows))
-        fu = seg(T("Furnace"), ["A", "D"], "A", "fu3")
-        if st.button(T("Draw the three stages"), type="primary") or st.session_state.get(f"st3_{fu}"):
-            st.session_state[f"st3_{fu}"] = True
-            show(f'<div class=cap style="margin:10px 0">{T("Profiles of furnace {f} in the three stages. About 30 s per stage.", f=fu)}</div>')
-            with st.spinner(T("Solving the 1D model…")):
-                rs = {s_: run_stage(fu, s_) for s_ in ("1967", "1970a", "1970b")}
-            colr = {"1967": C["cool"], "1970a": C["txt"], "1970b": C["glow"]}
-            dsh = {"1967": True, "1970a": True, "1970b": False}
-            H = rs["1970b"]["H"]; Hc = 560; z = rs["1970b"]["z"]
-            items = [(s_, colr[s_], 2 if dsh[s_] else 3, dsh[s_]) for s_ in rs]
-            ser = lambda k, f=lambda v: v: [(f(rs[s_][k]), colr[s_], 1.8 if dsh[s_] else 2.4, dsh[s_]) for s_ in rs]
-            charts = (U.depth_chart(250, Hc, H, z, ser("T", lambda v: v - 273.15), (0, 2200), T("Gas temperature, °C"), items)
-                      + U.depth_chart(250, Hc, H, z, ser("fs"), (0, 1), T("Ore reduction f<sub>s</sub>"), items)
-                      + U.depth_chart(250, Hc, H, z, ser("x"), (0, 0.45), T("CO in the gas"), items))
-            show(f'<div style="position:relative;height:{Hc + 80}px">{depth_labels(H, Hc)}<div style="position:absolute;'
-                 f'left:50px;top:0;display:flex;gap:44px">{charts}</div></div>')
-    else:
-        D = json.load(open(os.path.join(HERE, "web", "data_1d.json")))["studies"]
-        names = {"P0": "Top pressure", "dp1": "Ore size", "Fb": "Blast volume", "Tb": "Blast temp.",
-                 "Tb_steam": "Blast temp. + steam", "xO2": "Oxygen", "hp": "Heat transfer", "wall": "Wall loss"}
-        sec(T("Operating studies of Yagi &amp; Muchi (1970b)"))
-        key = seg(T("Study"), list(D), "Tb", "study", fmt=lambda k: T(names[k]))
-        s = D[key]
-        lede(T("{fig}: production rate and carbon ratio of furnace A in productivity mode. Paper points read from the "
-               "published figure.", fig=f"Yagi &amp; Muchi (1970b), {s['fig']}"))
-        show(f'<div class=cap style="margin-bottom:6px">{U.legend([(T("this model"), C["glow"], 3, False), ("Yagi &amp; Muchi 1970b", C["cool"], 2, True)])}</div>')
-        a, b = st.columns(2, gap="large")
-        for col, (mk, pk, t_, u_) in zip((a, b), (("mW", "pW", T("Production rate W<sub>p</sub>"), "t/h"),
-                                                 ("mC", "pC", T("Carbon ratio C<sub>r</sub>"), "kg C/t"))):
-            svg, _, _ = U.line_chart(700, 380, [(s["px"], s[pk], C["cool"], 2, True), (s["mx"], s[mk], C["glow"], 3, False)],
-                                     xlab=s["xlabel"], ylab=u_, dots=True)
-            with col:
-                show(f'<div style="font-weight:600;font-size:16px;margin:14px 0 8px">{t_}, {u_}</div>{svg}')
-        mx = np.asarray(s["mx"], float)
-        dW = np.asarray(s["mW"]) - np.interp(mx, s["px"], s["pW"]); dC = np.asarray(s["mC"]) - np.interp(mx, s["px"], s["pC"])
-        show('<div class=cap style="margin-top:10px;max-width:1100px">' + T(
-            "Conditions: {c}. Model minus paper: production rate {w1} to {w2} t/h, carbon ratio {c1} to {c2} kg C/t (paper "
-            "values interpolated at the model points).", c=s["cond"], w1=f"{dW.min():+.1f}", w2=f"{dW.max():+.1f}",
-            c1=f"{dC.min():+.0f}", c2=f"{dC.max():+.0f}") + '</div>')
-    explain_box(lambda: EX.validation(
-        T, part, hk=heikkila_curves() if part == "Ferrous materials" else None,
-        t2=repro("y70a_T2"), pp=PD.TABLE2_1970A, stg=repro("stages"),
-        study=s if part == "Yagi & Muchi 1970b" else None,
-        study_name=T(names[key]) if part == "Yagi & Muchi 1970b" else "",
-        rep={k: repro(k) for k in ("Tb", "xO2", "wall")},
-        m67=({fu: (run_muchi_1967(fu), MC.REF_A if fu == "A" else MC.REF_D) for fu in "AD"}
-             if part == "Muchi 1967" and st.session_state.get("muchi") else None)), "xpl5")
+    L, R_ = page_cols((1,), (1, 3.2)) if SPLIT else (st.container(), None)
+    with L:
+        stick()
+        heading(T("Model against<br>the papers"), 56 if SPLIT else 88)
+        part = seg(T("Paper"), ["Muchi 1967", "Yagi & Muchi 1970a", "Three stages", "Yagi & Muchi 1970b", "More studies",
+                                "Ferrous materials"],
+                   "Yagi & Muchi 1970b", "vpart", fmt=T)
+    with (R_ if SPLIT else st.container()):
+        if part == "Ferrous materials":
+            sec(T("One particle of pellet, sinter and lump ore against Heikkilä et al."),
+                T("Reduction degree in the gas of their Table 2, 300 min at each temperature. Solid: this model "
+                  "(particle.py: pellets with the rate of Muchi 1967, sinter with Usui et al. 1991, lump ore with the pellet "
+                  "rate times a factor fitted to these lump curves). Dashed: Heikkilä et al., Fig. 3, read from the figure "
+                  "(about ±1 % point)."))
+            hk = heikkila_curves()
+            cols_ = st.columns(4, gap="medium")
+            colr = {"P": "#cfd3d6", "S": C["glow"], "L": C["cool"]}
+            for col, T_ in zip(cols_, ("700", "800", "900", "1000")):
+                ser = []
+                for kk in "PSL":
+                    ser.append((hk["tm"], hk["model"][T_][kk], colr[kk], 2.4, False))
+                    ex = [(a, b) for a, b in zip(hk["t"], hk["exp"][T_][kk]) if b is not None]
+                    ser.append(([a for a, _ in ex], [b for _, b in ex], colr[kk], 1.6, True))
+                svg, _, _ = U.line_chart(300, 230, ser, xr=(0, 300), yr=(0, 100 if T_ == "1000" else 60 if T_ == "900" else 40),
+                                         xlab=T("Time (min)"), ylab=T("Reduction degree (%)"), xticks=[0, 100, 200, 300])
+                with col:
+                    show(f'<div class=cap style="font-size:15px;color:{C["txt"]};margin-bottom:6px">{T_} °C</div>' + svg)
+            show(U.legend([(T("Pellets"), colr["P"], 3, False), (T("Sinter"), colr["S"], 3, False), (T("Lump ore"), colr["L"], 3, False),
+                           (T("Heikkilä et al., Fig. 3"), C["dim"], 2, True)]))
+            rm = hk["rms"]
+            show('<div class=cap style="font-size:14px;line-height:1.6;max-width:1100px;margin-top:10px">' + T(
+                "Root-mean-square difference: pellets {p}, sinter {s} % points (no fitting; the papers' rates), lump ore {l} % "
+                "points (fitted). The model has lump ore slowest at every temperature and sinter fastest at 800–900 °C, as in "
+                "the experiments. At 700 °C the experiments have pellets ahead of sinter; the model puts sinter slightly "
+                "ahead, so the order there is not reproduced. At 700–800 °C the model passes the wüstite plateau (≈ 30 %) that "
+                "the experiments stop at: the gas is close to the magnetite / wüstite boundary and the smoothed equilibrium "
+                "of the model lets it go on.", p=f"{rm['P']:.1f}", s=f"{rm['S']:.1f}", l=f"{rm['L']:.1f}") + '</div>')
+        elif part == "More studies":
+            sec(T("Pre-reduced burden, Yagi &amp; Muchi (1970b) Fig. 11"),
+                T("Part of the ore charged already reduced (f<sub>s0</sub>). ξ<sub>p</sub>: rise of the production rate, "
+                  "ζ<sub>c</sub>: coke saved, both in % of the standard case. Solid: this model (productivity mode); dashed: "
+                  "the paper's Fig. 11, read from the figure. The model converged up to f<sub>s0</sub> = 0.4."))
+            fr = repro("fs0"); F11 = PD.FIG11_1970B
+            if fr:
+                w0, c0 = fr[0]["Wp"], fr[0]["Cr"]
+                mx = [r_["x"] for r_ in fr]
+                xi = [100 * (r_["Wp"] / w0 - 1) for r_ in fr]; ze = [100 * (1 - r_["Cr"] / c0) for r_ in fr]
+                svg, _, _ = U.line_chart(560, 280, [(mx, xi, C["hot"], 2.6, False), (F11["fs0"], F11["xi_p"], C["hot"], 1.6, True),
+                                                    (mx, ze, C["cool"], 2.6, False), (F11["fs0"], F11["zeta_c"], C["cool"], 1.6, True)],
+                                         xr=(0, 1), yr=(0, 75), xlab=T("Pre-reduction fs0 of the charged ore"), ylab="%", dots=True)
+                show(svg + U.legend([(T("ξp, production rate"), C["hot"], 3, False), (T("ζc, coke saved"), C["cool"], 3, False),
+                                     (T("dashed: paper"), C["dim"], 2, True)]))
+                show('<div class=cap style="font-size:14px;max-width:1000px;margin-top:6px">' + T(
+                    "At f<sub>s0</sub> = 0.2 the model gives ξ<sub>p</sub> {a} % and ζ<sub>c</sub> {b} % (paper 17 and 15 %); at 0.4 "
+                    "{c} % and {d} % (paper 35 and 26 %). Same direction, smaller at low pre-reduction.",
+                    a=f"{xi[1]:.1f}", b=f"{ze[1]:.1f}", c=f"{xi[2]:.1f}", d=f"{ze[2]:.1f}") + '</div>')
+            sec(T("Rate constants k₁ and k₂, Yagi &amp; Muchi (1970b) section VI"),
+                T("The paper tries several published rate constants and reports the trend in words (no figure values to "
+                  "compare). Model: productivity mode, furnace A."))
+            k1r, k2r = repro("k1"), repro("k2")
+            cc1, cc2 = st.columns(2, gap="large")
+            if k1r:
+                with cc1:
+                    ex_ = [r_["x"] for r_ in k1r]
+                    sv, _, _ = U.line_chart(420, 220, [(ex_, [r_["Wp"] for r_ in k1r], C["hot"], 2.6, False)],
+                                            xlab=T("Activation energy of k₁ (kcal/mol), Eqs. 32–36"), ylab="Wp, t/h", dots=True)
+                    show(sv + '<div class=cap style="font-size:14px;margin-top:6px">' + T(
+                        "Paper: a k₁ with a higher activation energy gives a higher W<sub>p</sub> and a lower C<sub>r</sub>. "
+                        "Model: W<sub>p</sub> {a} → {b} t/h, C<sub>r</sub> {c} → {d} kg C/t. Same direction, small effect.",
+                        a=f"{k1r[0]['Wp']:.1f}", b=f"{k1r[-1]['Wp']:.1f}", c=f"{k1r[0]['Cr']:.0f}", d=f"{k1r[-1]['Cr']:.0f}") + '</div>')
+            if k2r:
+                with cc2:
+                    lx = [np.log10(r_["x"]) for r_ in k2r]
+                    sv, _, _ = U.line_chart(420, 220, [(lx, [r_["Wp"] for r_ in k2r], C["cool"], 2.6, False)],
+                                            xlab=T("log₁₀ of the frequency factor of k₂ (E = 59 kcal/mol)"), ylab="Wp, t/h",
+                                            xticks=[11, 12, 13], dots=True)
+                    show(sv + '<div class=cap style="font-size:14px;margin-top:6px">' + T(
+                        "Paper: k₂ from 10¹¹ to 10¹³ hardly changes the productivity. Model: W<sub>p</sub> {a} → {b} t/h "
+                        "({c} %), so the model is somewhat more sensitive to the solution-loss rate.",
+                        a=f"{k2r[0]['Wp']:.1f}", b=f"{k2r[-1]['Wp']:.1f}", c=f"{100 * (k2r[-1]['Wp'] / k2r[0]['Wp'] - 1):+.1f}") + '</div>')
+            sec(T("Silicon in the hot metal, Yagi &amp; Muchi (1970a) Fig. 1"),
+                T("Silica reduction (R8) from the melt-down level (20.5 m, 1673 K) to the tuyeres (23.0 m), for three melt "
+                  "temperatures t₁ at the tuyeres. Lines: this model. Rings: the paper's values at the tuyere level, read from "
+                  "Fig. 1."))
+            sir = repro("y70a_F1"); F1 = PD.FIG1_1970A
+            if sir:
+                cols3 = ["#cfd3d6", C["glow"], C["hot"]]
+                ser = []; rows_ = []; pts_ = []; ends_ = []
+                for (tk, v), col_ in zip(sorted(sir.items(), key=lambda kv: float(kv[0])), cols3):
+                    ser.append((v["z"], v["Si"], col_, 2.6, False))
+                    pv = F1[float(tk)]
+                    pts_.append((v["z"][-1], pv["Si"], col_)); ends_.append(v["Si"][-1])
+                    rows_.append((f"{float(tk):.0f} K", f'{v["Si"][-1]:.2f}', f'{pv["Si"]:.2f}', f'{v["f"][-1]:.3f}', f'{pv["f_Si"]:.3f}'))
+                sv, Xs, Ys = U.line_chart(520, 260, ser, xr=(0, 2.6), yr=(0, 1.0), xlab=T("Distance below the melt-down level (m)"),
+                                          ylab=T("Si in hot metal (%)"))
+                sv = sv.replace("</svg>", "".join(f'<circle cx="{Xs(a):.1f}" cy="{Ys(b):.1f}" r="6" fill="{C["slag"]}" stroke="{c_}" '
+                                                  f'stroke-width="2.5" />' for a, b, c_ in pts_) + "</svg>")
+                tbl = U.table(["t₁", T("Si, model"), T("Si, paper"), T("f<sub>Si</sub>, model"), T("f<sub>Si</sub>, paper")], rows_)
+                ca, cb_ = st.columns([1.1, 1], gap="large")
+                with ca:
+                    show(sv)
+                with cb_:
+                    show(tbl + '<div class=cap style="font-size:14px;margin-top:10px">' + T(
+                        "The rise with the melt temperature matches the paper (×{a} from 1822 to 1922 K in the model, ×{b} in "
+                        "the paper), but the level is about twice the paper's. The reason has not been traced yet.",
+                        a=f"{ends_[-1] / ends_[0]:.2f}",
+                        b=f"{F1[1922.0]['Si'] / F1[1822.0]['Si']:.2f}") + '</div>')
+            sec(T("Not reproduced: Yagi &amp; Muchi (1970a) Figs. 2–3"),
+                T("The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42) and studies its effect. This model "
+                  "computes η<sub>H2</sub> from the rates instead (about 0.24), so those two figures are not redrawn here; it is "
+                  "also one reason the Table 2 values differ."))
+        elif part == "Muchi 1967":
+            sec(T("Profiles of furnaces A and D on Muchi (1967) Figs. 6 and 7"),
+                T("Grey: the published figures. Colour: this model, stage 1967, same input data. About 30 s per furnace."))
+            if st.button(T("Draw the Muchi (1967) comparison"), type="primary") or st.session_state.get("muchi"):
+                st.session_state["muchi"] = True
+                from bfkin import muchi_validation as MV
+                cA, cD = st.columns(2, gap="large")
+                for col, fu in ((cA, "A"), (cD, "D")):
+                    with col, st.spinner(f"{T('Furnace')} {fu}…"):
+                        fig, ax = plt.subplots(figsize=(8, 6.4), layout="constrained")
+                        MV.draw_overlay(ax, run_muchi_1967(fu), fu)
+                        st.pyplot(fig)
+        elif part == "Yagi & Muchi 1970a":
+            sec(T("Yagi &amp; Muchi (1970a), Table 2"),
+                T("Furnace A in productivity mode, Fb = 2942.2 Nm³/min, P0 = 2.033×10⁴ kg/m², heat-transfer coefficient from "
+                  "Eq. (12) single particle or Eq. (13) packed bed. Model values computed with this program (stored run)."))
+            t2 = repro("y70a_T2"); pp = PD.TABLE2_1970A
+            if t2:
+                items = [("Wo", T("Ore charged W<sub>o</sub> (t/h)"), "{:.1f}"), ("Wc", T("Coke W<sub>c</sub> (t/h)"), "{:.1f}"),
+                         ("Cr", T("Carbon ratio C<sub>r</sub> (kg C/t)"), "{:.1f}"), ("Wp", T("Production rate W<sub>p</sub> (t/h)"), "{:.1f}"),
+                         ("x0", T("Top gas CO"), "{:.4f}"), ("y0", T("Top gas CO₂"), "{:.4f}"), ("w0", T("Top gas H₂"), "{:.4f}"),
+                         ("v0", T("Top gas H₂O"), "{:.4f}"), ("T0", T("Top gas temperature (K)"), "{:.1f}"),
+                         ("eta_H2", T("H₂ utilisation η<sub>H2</sub>"), "{:.3f}")]
+                rows = [[lab, fm.format(pp["Eq. (12)"][q]), f'<span style="color:{C["hot"]}">{fm.format(t2["Eq. (12)"][q])}</span>',
+                         fm.format(pp["Eq. (13)"][q]), f'<span style="color:{C["hot"]}">{fm.format(t2["Eq. (13)"][q])}</span>']
+                        for q, lab, fm in items]
+                a, b = st.columns([1.5, 1], gap="large")
+                with a:
+                    show(U.table([T("Quantity"), T("Paper Eq. 12"), T("Model Eq. 12"), T("Paper Eq. 13"), T("Model Eq. 13")], rows))
+                with b:
+                    m12, m13 = t2["Eq. (12)"], t2["Eq. (13)"]
+                    show('<div class=cap style="font-size:14px;line-height:1.6;margin-top:8px">' + T(
+                        "The paper fixes the H₂ utilisation at the top (η<sub>H2</sub> = 0.42) as a boundary condition; in this model "
+                        "it is a result. Switching from Eq. (12) to Eq. (13): paper W<sub>p</sub> {pw}, C<sub>r</sub> {pc}, T0 {pt}; "
+                        "model W<sub>p</sub> {mw}, C<sub>r</sub> {mc}, T0 {mt}.",
+                        pw=f"{pp['Eq. (13)']['Wp'] - pp['Eq. (12)']['Wp']:+.1f} t/h", pc=f"{pp['Eq. (13)']['Cr'] - pp['Eq. (12)']['Cr']:+.1f} kg/t",
+                        pt=f"{pp['Eq. (13)']['T0'] - pp['Eq. (12)']['T0']:+.1f} K", mw=f"{m13['Wp'] - m12['Wp']:+.1f} t/h",
+                        mc=f"{m13['Cr'] - m12['Cr']:+.1f} kg/t", mt=f"{m13['T0'] - m12['T0']:+.1f} K") + '</div>')
+        elif part == "Three stages":
+            sec(T("What each paper changes"), T("The same furnace, as charged (plant mode), with the model options of each paper. Stored runs."))
+            stg = repro("stages") or {}
+            rows = []
+            for fu in "AD":
+                for s_ in ("1967", "1970a", "1970b"):
+                    v = stg.get(f"{fu}_{s_}")
+                    if v:
+                        rows.append([f"{fu} · {s_}", f"{v['T0']:.1f}", f"{v['x0']:.4f}", f"{v['y0']:.4f}",
+                                     f"{v['y0'] / (v['x0'] + v['y0']):.4f}", f"{v['fs_end']:.4f}", f"{v['p_tuy'] / 1e4:.3f}"])
+            show(U.table([T("Furnace") + " · " + T("Stage"), T("Top gas T0 (K)"), T("Top gas CO"), T("Top gas CO₂"),
+                          "η<sub>CO</sub>", T("f<sub>s</sub> at tuyeres"), T("Pressure at tuyeres (×10⁴ kg/m²)")], rows))
+            fu = seg(T("Furnace"), ["A", "D"], "A", "fu3")
+            if st.button(T("Draw the three stages"), type="primary") or st.session_state.get(f"st3_{fu}"):
+                st.session_state[f"st3_{fu}"] = True
+                show(f'<div class=cap style="margin:10px 0">{T("Profiles of furnace {f} in the three stages. About 30 s per stage.", f=fu)}</div>')
+                with st.spinner(T("Solving the 1D model…")):
+                    rs = {s_: run_stage(fu, s_) for s_ in ("1967", "1970a", "1970b")}
+                colr = {"1967": C["cool"], "1970a": C["txt"], "1970b": C["glow"]}
+                dsh = {"1967": True, "1970a": True, "1970b": False}
+                H = rs["1970b"]["H"]; Hc = 560; z = rs["1970b"]["z"]
+                items = [(s_, colr[s_], 2 if dsh[s_] else 3, dsh[s_]) for s_ in rs]
+                ser = lambda k, f=lambda v: v: [(f(rs[s_][k]), colr[s_], 1.8 if dsh[s_] else 2.4, dsh[s_]) for s_ in rs]
+                charts = (U.depth_chart(250, Hc, H, z, ser("T", lambda v: v - 273.15), (0, 2200), T("Gas temperature, °C"), items)
+                          + U.depth_chart(250, Hc, H, z, ser("fs"), (0, 1), T("Ore reduction f<sub>s</sub>"), items)
+                          + U.depth_chart(250, Hc, H, z, ser("x"), (0, 0.45), T("CO in the gas"), items))
+                show(f'<div style="position:relative;height:{Hc + 80}px">{depth_labels(H, Hc)}<div style="position:absolute;'
+                     f'left:50px;top:0;display:flex;gap:44px">{charts}</div></div>')
+        else:
+            D = json.load(open(os.path.join(HERE, "web", "data_1d.json")))["studies"]
+            names = {"P0": "Top pressure", "dp1": "Ore size", "Fb": "Blast volume", "Tb": "Blast temp.",
+                     "Tb_steam": "Blast temp. + steam", "xO2": "Oxygen", "hp": "Heat transfer", "wall": "Wall loss"}
+            sec(T("Operating studies of Yagi &amp; Muchi (1970b)"))
+            key = seg(T("Study"), list(D), "Tb", "study", fmt=lambda k: T(names[k]))
+            s = D[key]
+            lede(T("{fig}: production rate and carbon ratio of furnace A in productivity mode. Paper points read from the "
+                   "published figure.", fig=f"Yagi &amp; Muchi (1970b), {s['fig']}"))
+            show(f'<div class=cap style="margin-bottom:6px">{U.legend([(T("this model"), C["glow"], 3, False), ("Yagi &amp; Muchi 1970b", C["cool"], 2, True)])}</div>')
+            a, b = st.columns(2, gap="large")
+            for col, (mk, pk, t_, u_) in zip((a, b), (("mW", "pW", T("Production rate W<sub>p</sub>"), "t/h"),
+                                                     ("mC", "pC", T("Carbon ratio C<sub>r</sub>"), "kg C/t"))):
+                svg, _, _ = U.line_chart(700, 380, [(s["px"], s[pk], C["cool"], 2, True), (s["mx"], s[mk], C["glow"], 3, False)],
+                                         xlab=s["xlabel"], ylab=u_, dots=True)
+                with col:
+                    show(f'<div style="font-weight:600;font-size:16px;margin:14px 0 8px">{t_}, {u_}</div>{svg}')
+            mx = np.asarray(s["mx"], float)
+            dW = np.asarray(s["mW"]) - np.interp(mx, s["px"], s["pW"]); dC = np.asarray(s["mC"]) - np.interp(mx, s["px"], s["pC"])
+            show('<div class=cap style="margin-top:10px;max-width:1100px">' + T(
+                "Conditions: {c}. Model minus paper: production rate {w1} to {w2} t/h, carbon ratio {c1} to {c2} kg C/t (paper "
+                "values interpolated at the model points).", c=s["cond"], w1=f"{dW.min():+.1f}", w2=f"{dW.max():+.1f}",
+                c1=f"{dC.min():+.0f}", c2=f"{dC.max():+.0f}") + '</div>')
+        explain_box(lambda: EX.validation(
+            T, part, hk=heikkila_curves() if part == "Ferrous materials" else None,
+            t2=repro("y70a_T2"), pp=PD.TABLE2_1970A, stg=repro("stages"),
+            study=s if part == "Yagi & Muchi 1970b" else None,
+            study_name=T(names[key]) if part == "Yagi & Muchi 1970b" else "",
+            rep={k: repro(k) for k in ("Tb", "xO2", "wall")},
+            m67=({fu: (run_muchi_1967(fu), MC.REF_A if fu == "A" else MC.REF_D) for fu in "AD"}
+                 if part == "Muchi 1967" and st.session_state.get("muchi") else None)), "xpl5")
 
-# ================================================================================================ Balances
+    # ================================================================================================ Balances
 elif page == "Balances":
     LAB = {"coke": "coke", "oil": "oil", "limestone": "limestone", "ore": "ore", "blast": "blast",
            "SiO2_MnO": "SiO₂, MnO", "blast_moisture": "blast moisture", "top_CO": "top gas CO", "top_CO2": "top gas CO₂",
@@ -1162,12 +1226,13 @@ elif page == "Balances":
 
     default = ("A", "1970b", 1366.0, 2942.0, 0.0, 23.2, True, "plant", None, False, False)
     base_key = st.session_state["r1"][0] if "r1" in st.session_state else default
-    L, R_ = st.columns([1.25, 1], gap="large")
+    L, R_ = page_cols((1.25, 1))
     with L:
-        heading(T("What goes in<br>comes out"), 88)
+        stick()
+        heading(T("What goes in<br>comes out"), 56 if SPLIT else 88)
         lede(T("Every kilogram of carbon, oxygen, hydrogen and iron, and every megajoule of heat, that enters the furnace "
                "per tonne of pig iron, and where it leaves. The middle column is how far the two sides miss each other."))
-    with R_:
+    with (L if SPLIT else R_):
         fu_lab = T("My furnace") if base_key[0] == "My" else f'{T("furnace")} {base_key[0]}'
         show(f'<div class=cap style="margin-top:20px">{T("Run")}: {fu_lab}, {T("stage")} {base_key[1]}, '
              f'{T("blast")} {base_key[2]:.0f} K, {base_key[3]:.0f} Nm³/min · '
@@ -1185,94 +1250,103 @@ elif page == "Balances":
             (T("Ore oxygen removed: from f<sub>s</sub> / from the rates"),
              f'{ck["ore_O_from_fs"]:.0f} / {ck["ore_O_from_rates"]:.0f} kgmol/h', abs(ck["ore_O_from_fs"] / ck["ore_O_from_rates"] - 1) < 0.03),
             (T("Ore reduced at the tuyeres"), f'f<sub>s</sub> {ck["fs_tuyere"]:.3f}', ck["fs_tuyere"] <= 1.0005)]))
-    green, amber, grey = "#7fc48d", C["hot"], C["silver"]
-    gc = lambda g: green if abs(g) < 1 else amber
-    rows_html = ""
-    cg = bal["C"]["gap_pct"]
-    if rb["prod"]:
-        cnote = T("Coke rate solved so that carbon closes.")
-    elif abs(cg) >= 1:
-        cnote = T("The coke rate is the plant value; the model uses {p} % of that carbon. Productivity mode solves the coke rate.",
-                  p=f"{100 - cg:.1f}")
-    else:
-        cnote = T("Closes.")
-    rows_html += ledger_row(T("Carbon"), T("kg/t pig"), bal["C"]["inn"], bal["C"]["out"], f"{cg:+.2f} %", gc(cg), cnote)
-    zh_ = st.session_state.get("lang") == "中文"
-    for el, nm in (("O", "氧" if zh_ else "Oxygen"), ("H", T("Hydrogen")), ("Fe", T("Iron"))):
-        gp = bal[el]["gap_pct"]
-        note = {"O": T("Ore, blast and limestone oxygen against the top gas."), "H": T("Blast moisture and oil against the top gas."),
-                "Fe": T("Iron of the ore against the hot-metal analysis of Muchi (1967) Table 1.")}[el]
-        rows_html += ledger_row(nm, T("kg/t pig"), bal[el]["inn"], bal[el]["out"], f"{gp:+.2f} %", gc(gp),
-                                (T("Closes.") + " " if abs(gp) < 1 else "") + note)
-    h = bal["heat"]
-    rem = h["supply_total"] - h["demand_total"]
-    dem = dict(h["demand"]); dem["remainder"] = max(rem, 0.0)
-    hnote = T("The remainder is heat that leaves below the tuyeres (hearth, tuyere coolers), which the "
-              "model does not compute; plus MnO reduction and the slag enthalpy, which are lumped.")
-    if rem < 0:
-        hnote = T("Negative: the demand counted here is larger than the supply. The model's own heat equations use the "
-                  "mean heat capacities of the papers, this page uses thermodynamic tables; read the gap as the "
-                  "uncertainty of the heat balance for this case.")
-    rows_html += ledger_row(T("Heat"), T("MJ/t pig, whole furnace"), h["supply"], dem, f"{100 * rem / h['supply_total']:.1f} %",
-                            grey if rem >= 0 else amber, hnote)
-    if "mass" in rb:
-        mi, mo = rb["mass"]["inn"], rb["mass"]["out"]
-        sec(T("Mass in and out"), T("Per tonne of hot metal; the width of each band is its mass. Charge and slag: Muchi "
-                                    "(1967) Tables 3 and 5; coke, blast, oil, top gas and dust: this run."))
-        show(U.sankey([(T("Ferrous burden"), mi["ore"], "#c0602f"), (T("Hot blast"), mi["blast"], "#9db4c8"),
-                       (T("Coke"), mi["coke"], "#7a7a7a"), (T("Limestone"), mi["limestone"], "#d9d2c5"),
-                       (T("Oil"), mi["oil"], "#a5834a")],
-                      [(T("Top gas"), mo["top_gas"], "#7fa8c9"), (T("Hot metal"), mo["hot_metal"], "#ffc75a"),
-                       (T("Slag"), mo["slag"], "#b39a72"), (T("Dust"), mo["dust"], "#8a7a6e")],
-                      title_mid=T("Furnace"), note_gap=T("not accounted")))
-        tin, tout = sum(mi.values()), sum(mo.values())
-        show('<div class=cap style="font-size:14px;margin:4px 0 22px">' + T(
-            "In {a} kg, out {b} kg per tonne of hot metal: difference {c} %. {g} % of what leaves is top gas, much of "
-            "it the nitrogen of the blast passing straight through.", a=f"{tin:,.0f}", b=f"{tout:,.0f}",
-            c=f"{100 * (tin - tout) / tin:+.1f}", g=f"{100 * mo['top_gas'] / tout:.0f}") + '</div>')
-        sec(T("Element by element"), "")
-    show(f'<div class="ledg h"><div></div><div style="text-align:right;padding-right:10px">{T("In")}</div>'
-         f'<div style="text-align:center">{T("Gap")}</div><div style="padding-left:10px">{T("Out")}</div>'
-         f'<div style="padding-left:18px">{T("Reading")}</div></div>' + rows_html)
-    with st.expander(T("How this page counts")):
-        show('<div class=cap style="font-size:13.5px;line-height:1.65;max-width:1100px">' + T(
-            "Elements: the boundary flows of the kinetic model. In: coke and oil carbon, limestone calcined in the shaft, "
-            "ore oxygen (hematite), blast oxygen and moisture, oxygen of the SiO₂ and MnO reduced. Out: the top gas "
-            "computed by the model, carbon dissolved in the hot metal, dust. Heat: absolute enthalpies (formation plus "
-            "sensible heat, NASA polynomials), so reaction heats are counted by themselves. In: hot blast, oil, charge at "
-            "25 °C. Out: top gas at the computed temperature, hot metal and slag at the tapping temperature of Muchi (1967) "
-            "Table 1, dust and the shaft wall loss of the model. Shown as heat supply (carbon and hydrogen burned, hot "
-            "blast) against heat demand. Code: bfkin/balances.py.") + '</div>')
-    explain_box(lambda: EX.balances(T, bal, mode), "xpl7")
+    with (R_ if SPLIT else st.container()):
+        if SPLIT:
+            bl_lead, bl_cols = EX.split_balances(T, bal, rb.get("mass"))
+            lead_text(bl_lead)
+            read_cols(bl_cols, T("How to read this page"))
+        green, amber, grey = "#7fc48d", C["hot"], C["silver"]
+        gc = lambda g: green if abs(g) < 1 else amber
+        rows_html = ""
+        cg = bal["C"]["gap_pct"]
+        if rb["prod"]:
+            cnote = T("Coke rate solved so that carbon closes.")
+        elif abs(cg) >= 1:
+            cnote = T("The coke rate is the plant value; the model uses {p} % of that carbon. Productivity mode solves the coke rate.",
+                      p=f"{100 - cg:.1f}")
+        else:
+            cnote = T("Closes.")
+        rows_html += ledger_row(T("Carbon"), T("kg/t pig"), bal["C"]["inn"], bal["C"]["out"], f"{cg:+.2f} %", gc(cg), cnote)
+        zh_ = st.session_state.get("lang") == "中文"
+        for el, nm in (("O", "氧" if zh_ else "Oxygen"), ("H", T("Hydrogen")), ("Fe", T("Iron"))):
+            gp = bal[el]["gap_pct"]
+            note = {"O": T("Ore, blast and limestone oxygen against the top gas."), "H": T("Blast moisture and oil against the top gas."),
+                    "Fe": T("Iron of the ore against the hot-metal analysis of Muchi (1967) Table 1.")}[el]
+            rows_html += ledger_row(nm, T("kg/t pig"), bal[el]["inn"], bal[el]["out"], f"{gp:+.2f} %", gc(gp),
+                                    (T("Closes.") + " " if abs(gp) < 1 else "") + note)
+        h = bal["heat"]
+        rem = h["supply_total"] - h["demand_total"]
+        dem = dict(h["demand"]); dem["remainder"] = max(rem, 0.0)
+        hnote = T("The remainder is heat that leaves below the tuyeres (hearth, tuyere coolers), which the "
+                  "model does not compute; plus MnO reduction and the slag enthalpy, which are lumped.")
+        if rem < 0:
+            hnote = T("Negative: the demand counted here is larger than the supply. The model's own heat equations use the "
+                      "mean heat capacities of the papers, this page uses thermodynamic tables; read the gap as the "
+                      "uncertainty of the heat balance for this case.")
+        rows_html += ledger_row(T("Heat"), T("MJ/t pig, whole furnace"), h["supply"], dem, f"{100 * rem / h['supply_total']:.1f} %",
+                                grey if rem >= 0 else amber, hnote)
+        if "mass" in rb:
+            mi, mo = rb["mass"]["inn"], rb["mass"]["out"]
+            sec(T("Mass in and out"), T("Per tonne of hot metal; the width of each band is its mass. Charge and slag: Muchi "
+                                        "(1967) Tables 3 and 5; coke, blast, oil, top gas and dust: this run."))
+            show(U.sankey([(T("Ferrous burden"), mi["ore"], "#c0602f"), (T("Hot blast"), mi["blast"], "#9db4c8"),
+                           (T("Coke"), mi["coke"], "#7a7a7a"), (T("Limestone"), mi["limestone"], "#d9d2c5"),
+                           (T("Oil"), mi["oil"], "#a5834a")],
+                          [(T("Top gas"), mo["top_gas"], "#7fa8c9"), (T("Hot metal"), mo["hot_metal"], "#ffc75a"),
+                           (T("Slag"), mo["slag"], "#b39a72"), (T("Dust"), mo["dust"], "#8a7a6e")],
+                          title_mid=T("Furnace"), note_gap=T("not accounted")))
+            tin, tout = sum(mi.values()), sum(mo.values())
+            show('<div class=cap style="font-size:14px;margin:4px 0 22px">' + T(
+                "In {a} kg, out {b} kg per tonne of hot metal: difference {c} %. {g} % of what leaves is top gas, much of "
+                "it the nitrogen of the blast passing straight through.", a=f"{tin:,.0f}", b=f"{tout:,.0f}",
+                c=f"{100 * (tin - tout) / tin:+.1f}", g=f"{100 * mo['top_gas'] / tout:.0f}") + '</div>')
+            sec(T("Element by element"), "")
+        show(f'<div class="ledg h"><div></div><div style="text-align:right;padding-right:10px">{T("In")}</div>'
+             f'<div style="text-align:center">{T("Gap")}</div><div style="padding-left:10px">{T("Out")}</div>'
+             f'<div style="padding-left:18px">{T("Reading")}</div></div>' + rows_html)
+        with st.expander(T("How this page counts")):
+            show('<div class=cap style="font-size:13.5px;line-height:1.65;max-width:1100px">' + T(
+                "Elements: the boundary flows of the kinetic model. In: coke and oil carbon, limestone calcined in the shaft, "
+                "ore oxygen (hematite), blast oxygen and moisture, oxygen of the SiO₂ and MnO reduced. Out: the top gas "
+                "computed by the model, carbon dissolved in the hot metal, dust. Heat: absolute enthalpies (formation plus "
+                "sensible heat, NASA polynomials), so reaction heats are counted by themselves. In: hot blast, oil, charge at "
+                "25 °C. Out: top gas at the computed temperature, hot metal and slag at the tapping temperature of Muchi (1967) "
+                "Table 1, dust and the shaft wall loss of the model. Shown as heat supply (carbon and hydrogen burned, hot "
+                "blast) against heat demand. Code: bfkin/balances.py.") + '</div>')
+        explain_box(lambda: EX.balances(T, bal, mode), "xpl7")
 
 # ================================================================================================ Equations
 else:
-    heading(T("Equations, sources<br>and code"), 80)
-    lede(T("Every rate and balance in the model, the paper it comes from, and the Python function that computes it."))
-    zh = st.session_state.get("lang") == "中文"
-    EQ = [
-        ("Indirect reduction by CO, R1", "CO 间接还原，R1", "Unreacted-core model (gas film + product layer + chemical step)", "未反应核模型（气膜 + 产物层 + 化学反应）", "Muchi 1967; k1 Eq. 32 of Yagi &amp; Muchi 1970b", "kinetic1d.rates"),
-        ("Reduction by H₂, R5", "H₂ 还原，R5", "Same core model with H₂/H₂O equilibrium", "相同的核模型，采用 H₂/H₂O 平衡", "Muchi 1967", "kinetic1d.rates"),
-        ("Solution loss C + CO₂, R2", "碳溶反应 C + CO₂，R2", "k2 = 2.99×10¹³ exp(−80 000/RT) with coke effectiveness factor", "k2 = 2.99×10¹³ exp(−80 000/RT)，含焦炭有效因子", "Muchi 1967; 1970b Eq. 4", "kinetic1d.rates"),
-        ("Water-gas, limestone, FeO + C (R6, R4, R3)", "水煤气反应、石灰石、FeO + C（R6、R4、R3）", "Rate expressions with their constants", "速率式及其常数", "Muchi 1967", "kinetic1d.rates"),
-        ("Water-gas shift, R7", "水煤气变换，R7", "Forward and backward rates", "正逆反应速率", "Yagi &amp; Muchi 1970a Eqs. 6–8", "kinetic1d.shift_rate"),
-        ("Silica reduction, R8", "SiO₂ 还原，R8", "R8 = k8 β C<sub>SiO2</sub>", "R8 = k8 β C<sub>SiO2</sub>", "Yagi &amp; Muchi 1970a Eqs. 1–4", "kinetic1d.rates"),
-        ("Pressure in the rates", "速率中的压力", "Concentrations ∝ P, diffusivities ∝ 1/P", "浓度 ∝ P，扩散系数 ∝ 1/P", "Yagi &amp; Muchi 1970b Eqs. 2–14", "kinetic1d.rates"),
-        ("Heat and mass balances", "热量与物料平衡", "Counter-current gas and solids, heat exchange, heats of reaction, wall loss", "逆流煤气与固体、换热、反应热、炉墙热损失", "Muchi 1967 Eqs. 66–74", "kinetic1d.deriv_v"),
-        ("Heat-transfer coefficient", "传热系数", "Ranz: Nu = 2 + 0.6 Re<sup>½</sup> Pr<sup>⅓</sup>", "Ranz：Nu = 2 + 0.6 Re<sup>½</sup> Pr<sup>⅓</sup>", "Yagi &amp; Muchi 1970a Eq. 12", "kinetic1d.deriv_v"),
-        ("Solid heat capacity", "固体比热", "From the local composition", "按局部组分计算", "Yagi &amp; Muchi 1970a Eqs. 18–38", "kinetic1d.cs_components"),
-        ("Raceway and flame temperature", "回旋区与理论燃烧温度", "T<sub>m</sub> = (1 − η)T<sub>flame</sub> + η t<sub>c</sub>", "T<sub>m</sub> = (1 − η)T<sub>flame</sub> + η t<sub>c</sub>", "Muchi 1967 Eqs. 92, 96–99", "kinetic1d.raceway"),
-        ("Productivity", "生产率", "Charge scale and coke ratio until f<sub>s</sub> = 0.99 and the carbon balance closes", "调整装料规模和焦比，直到 f<sub>s</sub> = 0.99 且碳平衡闭合", "Yagi &amp; Muchi 1970b Sec. IV", "stages.productivity"),
-        ("2D: layered burden", "二维：分层炉料", "X<sub>c</sub>(ξ) = [V<sub>coke</sub> + πR³Δ(2/3 − ξ)]/(V<sub>coke</sub> + V<sub>ore</sub>)", "X<sub>c</sub>(ξ) = [V<sub>coke</sub> + πR³Δ(2/3 − ξ)]/(V<sub>coke</sub> + V<sub>ore</sub>)", "Kuwabara &amp; Muchi 1977 Eqs. 4, 17", "kinetic2d.coke_fraction_profile"),
-        ("2D: layer voidage", "二维：料层空隙率", "ε = 0.403(100d)<sup>0.14</sup> (sinter), 0.153 log d + 0.724 (coke)", "ε = 0.403(100d)<sup>0.14</sup>（烧结矿），0.153 log d + 0.724（焦炭）", "Yagi 1982 Eqs. 21–22", "kinetic2d.eps_sinter / eps_coke_layer"),
-        ("2D: gas flow", "二维：煤气流动", "−∇P = (f<sub>1</sub> + f<sub>2</sub>|G|)G, ∇·G = Q<sub>m</sub> through the individual layers", "−∇P = (f<sub>1</sub> + f<sub>2</sub>|G|)G，∇·G = Q<sub>m</sub>，穿过各料层", "Yagi 1982 Eqs. 1–5", "layers2d.gas_field"),
-        ("2D: ring balances", "二维：各环平衡", "Same equations as 1D in every ring + radial cross flows", "每个环内与一维相同的方程 + 径向交叉流", "this program", "kinetic2d.solve"),
-        ("Overall balances", "整体平衡", "C, O, H, Fe in − out from the boundary flows; heat with absolute enthalpies (formation + sensible)", "由边界流量计算 C、O、H、Fe 收支；热量用绝对焓（生成焓 + 显热）", "this program; NASA polynomials", "balances.all_balances"),
-        ("Ferrous burden (My furnace)", "含铁炉料（我的高炉）", "Sinter / pellets / lump ore: ore size, bed volume, chemistry, limestone, slag; T10 and Td of the mix", "烧结矿 / 球团 / 块矿：粒度、料柱体积、成分、石灰石、渣量；混合料的 T10 和 Td", "Muchi 1967 Table 1; Guo et al. 2026 Tables 2, 6, 7; Gavel et al. 2021", "burden.apply"),
-        ("Reduction per material (level 2)", "各炉料还原速率（第 2 级）", "R<sub>1</sub> = Σ<sub>i</sub> a<sub>i</sub>(x − x<sub>e</sub>)/[1/k<sub>f</sub> + shell<sub>i</sub>/D<sub>i</sub> + 1/(k<sub>i</sub>(1 + 1/K<sub>1</sub>))]", "R<sub>1</sub> = Σ<sub>i</sub> a<sub>i</sub>(x − x<sub>e</sub>)/[1/k<sub>f</sub> + shell<sub>i</sub>/D<sub>i</sub> + 1/(k<sub>i</sub>(1 + 1/K<sub>1</sub>))]", "Usui et al. 1991 p. 7; Muchi 1967; Heikkilä et al. 2020 Fig. 3 (lump fit)", "kinetic1d.material_kD, particle.curve"),
-        ("AI surrogate", "AI 代理模型", "Gaussian-process regression, PCA of the fields", "高斯过程回归，场的主成分分析", "this program", "surrogate.train / Surrogate"),
-    ]
-    show(U.table([T("Part of the model"), T("Equation"), T("Source"), T("Python function")],
-                 [((b if zh else a), (d_ if zh else c), (src.replace("this program", "本程序") if zh else src),
-                   f"<code style='color:{C['hot']};background:transparent'>{fn}</code>") for a, b, c, d_, src, fn in EQ]))
-    explain_box(lambda: EX.equations(T), "xpl6")
+    L, R_ = page_cols((1,), (1, 3.2)) if SPLIT else (st.container(), None)
+    with L:
+        stick()
+        heading(T("Equations, sources<br>and code"), 56 if SPLIT else 80)
+        lede(T("Every rate and balance in the model, the paper it comes from, and the Python function that computes it."))
+    with (R_ if SPLIT else st.container()):
+        zh = st.session_state.get("lang") == "中文"
+        EQ = [
+            ("Indirect reduction by CO, R1", "CO 间接还原，R1", "Unreacted-core model (gas film + product layer + chemical step)", "未反应核模型（气膜 + 产物层 + 化学反应）", "Muchi 1967; k1 Eq. 32 of Yagi &amp; Muchi 1970b", "kinetic1d.rates"),
+            ("Reduction by H₂, R5", "H₂ 还原，R5", "Same core model with H₂/H₂O equilibrium", "相同的核模型，采用 H₂/H₂O 平衡", "Muchi 1967", "kinetic1d.rates"),
+            ("Solution loss C + CO₂, R2", "碳溶反应 C + CO₂，R2", "k2 = 2.99×10¹³ exp(−80 000/RT) with coke effectiveness factor", "k2 = 2.99×10¹³ exp(−80 000/RT)，含焦炭有效因子", "Muchi 1967; 1970b Eq. 4", "kinetic1d.rates"),
+            ("Water-gas, limestone, FeO + C (R6, R4, R3)", "水煤气反应、石灰石、FeO + C（R6、R4、R3）", "Rate expressions with their constants", "速率式及其常数", "Muchi 1967", "kinetic1d.rates"),
+            ("Water-gas shift, R7", "水煤气变换，R7", "Forward and backward rates", "正逆反应速率", "Yagi &amp; Muchi 1970a Eqs. 6–8", "kinetic1d.shift_rate"),
+            ("Silica reduction, R8", "SiO₂ 还原，R8", "R8 = k8 β C<sub>SiO2</sub>", "R8 = k8 β C<sub>SiO2</sub>", "Yagi &amp; Muchi 1970a Eqs. 1–4", "kinetic1d.rates"),
+            ("Pressure in the rates", "速率中的压力", "Concentrations ∝ P, diffusivities ∝ 1/P", "浓度 ∝ P，扩散系数 ∝ 1/P", "Yagi &amp; Muchi 1970b Eqs. 2–14", "kinetic1d.rates"),
+            ("Heat and mass balances", "热量与物料平衡", "Counter-current gas and solids, heat exchange, heats of reaction, wall loss", "逆流煤气与固体、换热、反应热、炉墙热损失", "Muchi 1967 Eqs. 66–74", "kinetic1d.deriv_v"),
+            ("Heat-transfer coefficient", "传热系数", "Ranz: Nu = 2 + 0.6 Re<sup>½</sup> Pr<sup>⅓</sup>", "Ranz：Nu = 2 + 0.6 Re<sup>½</sup> Pr<sup>⅓</sup>", "Yagi &amp; Muchi 1970a Eq. 12", "kinetic1d.deriv_v"),
+            ("Solid heat capacity", "固体比热", "From the local composition", "按局部组分计算", "Yagi &amp; Muchi 1970a Eqs. 18–38", "kinetic1d.cs_components"),
+            ("Raceway and flame temperature", "回旋区与理论燃烧温度", "T<sub>m</sub> = (1 − η)T<sub>flame</sub> + η t<sub>c</sub>", "T<sub>m</sub> = (1 − η)T<sub>flame</sub> + η t<sub>c</sub>", "Muchi 1967 Eqs. 92, 96–99", "kinetic1d.raceway"),
+            ("Productivity", "生产率", "Charge scale and coke ratio until f<sub>s</sub> = 0.99 and the carbon balance closes", "调整装料规模和焦比，直到 f<sub>s</sub> = 0.99 且碳平衡闭合", "Yagi &amp; Muchi 1970b Sec. IV", "stages.productivity"),
+            ("2D: layered burden", "二维：分层炉料", "X<sub>c</sub>(ξ) = [V<sub>coke</sub> + πR³Δ(2/3 − ξ)]/(V<sub>coke</sub> + V<sub>ore</sub>)", "X<sub>c</sub>(ξ) = [V<sub>coke</sub> + πR³Δ(2/3 − ξ)]/(V<sub>coke</sub> + V<sub>ore</sub>)", "Kuwabara &amp; Muchi 1977 Eqs. 4, 17", "kinetic2d.coke_fraction_profile"),
+            ("2D: layer voidage", "二维：料层空隙率", "ε = 0.403(100d)<sup>0.14</sup> (sinter), 0.153 log d + 0.724 (coke)", "ε = 0.403(100d)<sup>0.14</sup>（烧结矿），0.153 log d + 0.724（焦炭）", "Yagi 1982 Eqs. 21–22", "kinetic2d.eps_sinter / eps_coke_layer"),
+            ("2D: gas flow", "二维：煤气流动", "−∇P = (f<sub>1</sub> + f<sub>2</sub>|G|)G, ∇·G = Q<sub>m</sub> through the individual layers", "−∇P = (f<sub>1</sub> + f<sub>2</sub>|G|)G，∇·G = Q<sub>m</sub>，穿过各料层", "Yagi 1982 Eqs. 1–5", "layers2d.gas_field"),
+            ("2D: ring balances", "二维：各环平衡", "Same equations as 1D in every ring + radial cross flows", "每个环内与一维相同的方程 + 径向交叉流", "this program", "kinetic2d.solve"),
+            ("Overall balances", "整体平衡", "C, O, H, Fe in − out from the boundary flows; heat with absolute enthalpies (formation + sensible)", "由边界流量计算 C、O、H、Fe 收支；热量用绝对焓（生成焓 + 显热）", "this program; NASA polynomials", "balances.all_balances"),
+            ("Ferrous burden (My furnace)", "含铁炉料（我的高炉）", "Sinter / pellets / lump ore: ore size, bed volume, chemistry, limestone, slag; T10 and Td of the mix", "烧结矿 / 球团 / 块矿：粒度、料柱体积、成分、石灰石、渣量；混合料的 T10 和 Td", "Muchi 1967 Table 1; Guo et al. 2026 Tables 2, 6, 7; Gavel et al. 2021", "burden.apply"),
+            ("Reduction per material (level 2)", "各炉料还原速率（第 2 级）", "R<sub>1</sub> = Σ<sub>i</sub> a<sub>i</sub>(x − x<sub>e</sub>)/[1/k<sub>f</sub> + shell<sub>i</sub>/D<sub>i</sub> + 1/(k<sub>i</sub>(1 + 1/K<sub>1</sub>))]", "R<sub>1</sub> = Σ<sub>i</sub> a<sub>i</sub>(x − x<sub>e</sub>)/[1/k<sub>f</sub> + shell<sub>i</sub>/D<sub>i</sub> + 1/(k<sub>i</sub>(1 + 1/K<sub>1</sub>))]", "Usui et al. 1991 p. 7; Muchi 1967; Heikkilä et al. 2020 Fig. 3 (lump fit)", "kinetic1d.material_kD, particle.curve"),
+            ("AI surrogate", "AI 代理模型", "Gaussian-process regression, PCA of the fields", "高斯过程回归，场的主成分分析", "this program", "surrogate.train / Surrogate"),
+        ]
+        show(U.table([T("Part of the model"), T("Equation"), T("Source"), T("Python function")],
+                     [((b if zh else a), (d_ if zh else c), (src.replace("this program", "本程序") if zh else src),
+                       f"<code style='color:{C['hot']};background:transparent'>{fn}</code>") for a, b, c, d_, src, fn in EQ]))
+        explain_box(lambda: EX.equations(T), "xpl6")
