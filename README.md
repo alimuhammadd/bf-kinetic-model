@@ -222,6 +222,18 @@ The browser opens at http://localhost:8501. It runs on your own computer and wor
   the same 81-level grid gives 1.011). Shown on the 2D run sheet; see PROJECT_NOTES.md.
 
 
+### Added on 27 December 2026
+* **Furnace size** (1D page, My furnace): throat, belly and hearth diameters and the shaft, belly and bosh heights,
+  with a small drawing over furnace A. The wall heat loss follows the belly and hearth diameters (Muchi 1967,
+  Eq. 106). Switch *Blast grows with the hearth area*: blast and the whole charge × (D_hearth / 9.0 m)², same coke
+  per tonne as furnace A. Not validated: the papers cover furnaces A and D only.
+* **Balances**: the flow picture can show mass, carbon or heat (Sankey).
+* **What is inside each zone** (1D page): the iron of the burden by phase (hematite, magnetite, wustite, iron,
+  liquid iron) from f_s in the stage order of Muchi (1967) Eqs. 14–18, the gas composition against depth, and
+  zone averages.
+* Tuyeres drawn at the lower end of the 1D furnace picture; the hearth below is not modelled.
+
+
 ### Level 2 (14 Dec)
 My furnace has a third switch, *Reduction rate per material (level 2)*: R1 becomes a sum over sinter, pellets and lump ore with their own rate constants (Usui et al. 1991 for sinter, the papers for pellets, lump fitted to Heikkilä et al. 2020). The single-particle check is on Validation → Ferrous materials (`bfkin/particle.py`).
 

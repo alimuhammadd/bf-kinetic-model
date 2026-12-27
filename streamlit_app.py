@@ -125,7 +125,7 @@ def repro(name):
     return json.load(open(p)) if os.path.exists(p) else None
 
 
-def case_1d(furnace, stage, Tb, Fb, o2, hum, flame, mix=None, level3=False, level2=False):
+def case_1d(furnace, stage, Tb, Fb, o2, hum, flame, mix=None, level3=False, level2=False, geo=None):
     """Case of the 1D page. furnace "My": furnace A (stage 1970b) charged with the ferrous mix `mix`."""
     fu = "A" if furnace == "My" else furnace
     c = S.configure(fu, stage)
@@ -134,6 +134,10 @@ def case_1d(furnace, stage, Tb, Fb, o2, hum, flame, mix=None, level3=False, leve
     if abs(Fb - c.Fb) > 1e-6:
         c = S.set_blast_volume(c, Fb)
     c = replace(c, Tb=Tb, o2_enrich=o2, humidity=hum)
+    if furnace == "My" and geo:
+        g = K.Geometry1D(*geo[:7])
+        # wall heat loss of the stack from the furnace size, Muchi (1967) Eq. (106) as used for furnace A
+        c = replace(c, geom=g, Q_wall_stack=(400.0 * g.Db + 1000.0 * g.D1 + 100.0) * 1e3)
     info = None
     if furnace == "My" and mix:
         c, info = BU.apply(c, dict(mix), level3, level2)
@@ -167,10 +171,11 @@ def _pack(r, c, extra=None):
 
 
 @st.cache_data(show_spinner=False)
-def run_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False, level2=False):
+def run_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False, level2=False, geo=None):
     """1D run; the standard cases are stored in bfkin/data/runs1d (made by tools/store_runs1d.py), so they open at
     once even after the app has slept. Any other input is solved (a few seconds, plant mode)."""
-    key = repr((furnace, stage, float(Tb), float(Fb), float(o2), float(hum), bool(flame), mode, mix, bool(level3), bool(level2)))
+    key = repr((furnace, stage, float(Tb), float(Fb), float(o2), float(hum), bool(flame), mode, mix, bool(level3), bool(level2))
+               + ((tuple(geo),) if geo else ()))
     fn = os.path.join(RUNS1D, hashlib.sha1(key.encode()).hexdigest()[:16] + ".pkl")
     if os.path.exists(fn):
         try:
@@ -178,7 +183,7 @@ def run_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False,
                 return pickle.load(fh)
         except Exception:          # stored with another numpy version: solve instead
             pass
-    out = _solve_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix, level3, level2)
+    out = _solve_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix, level3, level2, geo)
     if os.environ.get("BF_STORE_RUNS"):
         os.makedirs(RUNS1D, exist_ok=True)
         with open(fn, "wb") as fh:
@@ -186,11 +191,14 @@ def run_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False,
     return out
 
 
-def _solve_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False, level2=False):
+def _solve_1d(furnace, stage, Tb, Fb, o2, hum, flame, mode, mix=None, level3=False, level2=False, geo=None):
     t_start = time.time()
-    c, info = case_1d(furnace, stage, Tb, Fb, o2, hum, flame, mix, level3, level2)
+    c, info = case_1d(furnace, stage, Tb, Fb, o2, hum, flame, mix, level3, level2, geo)
     fu = "A" if furnace == "My" else furnace
     b = S.basis(fu)
+    if furnace == "My" and geo and abs(geo[7] - 1.0) > 1e-9:
+        # larger hearth: blast and the whole charge grow together (same coke rate per tonne as furnace A)
+        c, b = S.scale_production(c, b, geo[7])
     if mode == "productivity":
         o = S.productivity(c, b)
         r = o["result"]
@@ -235,6 +243,83 @@ def run_2d_live(alpha_ore, Tb, Fb, o2, mix=None, level3=False, level2=False):
 @st.cache_data(show_spinner=False)
 def run_muchi_1967(furnace):
     return K.run(S.configure(furnace, "1967"))
+
+
+def iron_phases(fs):
+    """Where the iron is (mol fraction of Fe) from the reduction degree, in the stage order of Muchi (1967) Eqs. 14-18."""
+    o = 1.5 * (1.0 - np.clip(np.asarray(fs, float), 0, 1))
+    hem = np.where(o >= 4 / 3, (o - 4 / 3) / (1.5 - 4 / 3), 0.0)
+    mag = np.where(o >= 4 / 3, 1 - hem, np.where(o >= 1, (o - 1) / (1 / 3), 0.0))
+    wus = np.where(o >= 4 / 3, 0.0, np.where(o >= 1, 1 - mag, o))
+    fe = np.where(o >= 1, 0.0, 1 - o)
+    return hem, mag, wus, fe
+
+
+def zone_composition(r1, W=880):
+    """Solid (iron phases, limestone) and gas composition against depth, with the zones; plus zone averages."""
+    z = np.asarray(r1["z"]); H = float(z[-1]); t = np.asarray(r1["t"])
+    hem, mag, wus, fe = iron_phases(r1["fs"])
+    liq = t >= float(r1.get("T_melt", 1673.0))
+    fe_s, fe_l = np.where(liq, 0, fe), np.where(liq, fe, 0)
+    solid = [(T("Hematite Fe₂O₃"), hem, "#b5532b"), (T("Magnetite Fe₃O₄"), mag, "#6e4a3c"), (T("Wustite FeO"), wus, "#a8998c"),
+             (T("Iron, solid"), fe_s, "#8c98a4"), (T("Iron, liquid"), fe_l, "#ffc75a")]
+    x, y, w, v = (np.asarray(r1[k]) for k in ("x", "y", "w", "v"))
+    gas = [("CO", x, "#f08a24"), ("CO₂", y, "#7fa8c9"), ("H₂", w, "#9db4c8"), ("H₂O", v, "#4f6378"), ("N₂", 1 - x - y - w - v, "#3a322e")]
+    ph, t0 = 560, 40; Y = lambda q: t0 + q / H * ph; pw = 300
+    ZN = EX.zones_1d(r1)
+    def stack(x0, series, title):
+        s = f'<text x="{x0}" y="16" fill="#efe6dc" font-size="14" font-weight="600">{title}</text>'
+        acc = np.zeros_like(z)
+        for lab, a, col in series:
+            lo, hi = acc, acc + np.asarray(a)
+            pts = [(x0 + pw * l, Y(q)) for l, q in zip(lo, z)] + [(x0 + pw * h, Y(q)) for h, q in zip(hi, z)][::-1]
+            s += f'<polygon points="{" ".join(f"{a_:.1f},{b_:.1f}" for a_, b_ in pts)}" fill="{col}"/>'
+            acc = hi
+        for k_, (a_, b_) in ZN.items():
+            s += f'<line x1="{x0}" x2="{x0 + pw}" y1="{Y(a_):.1f}" y2="{Y(a_):.1f}" stroke="#efe6dc" stroke-opacity=".55" stroke-dasharray="4 4"/>'
+        s += f'<rect x="{x0}" y="{t0}" width="{pw}" height="{ph}" fill="none" stroke="#4a3f39"/>'
+        s += f'<text x="{x0}" y="{t0 + ph + 16}" fill="#a8998c" font-size="11">0</text><text x="{x0 + pw}" y="{t0 + ph + 16}" fill="#a8998c" font-size="11" text-anchor="end">100 %</text>'
+        leg = "".join(f'<tspan fill="{col}">■</tspan> {lab}   ' for lab, _, col in series)
+        s += f'<text x="{x0}" y="32" fill="#a8998c" font-size="11">{leg}</text>'
+        return s
+    svg = f'<svg width="{W}" height="{t0 + ph + 30}" style="display:block" font-family="inherit">'
+    for q in range(0, int(H) + 1, 5):
+        svg += f'<text x="34" y="{Y(q) + 4:.1f}" fill="#a8998c" font-size="11" text-anchor="end">{q} m</text>'
+    svg += stack(44, solid, T("Iron in the burden, by phase")) + stack(44 + pw + 60, gas, T("Gas, mole fraction"))
+    tags = {"reserve": "①", "lime": "②", "loss": "③", "cohesive": "④"}
+    for k_, (a_, b_) in ZN.items():
+        svg += f'<text x="{44 + 2 * pw + 70}" y="{Y(a_) + 4:.1f}" fill="#efe6dc" font-size="12">{tags[k_]} {a_:.1f} m</text>'
+    svg += '</svg>'
+    # zone averages
+    edges = [0.0, ZN["reserve"][0], ZN["reserve"][1], ZN["cohesive"][0], H]
+    names = [T("Top, preheating"), T("Thermal reserve"), T("Lower shaft"), T("Cohesive zone to tuyeres")]
+    rows = ""
+    for nm, a_, b_ in zip(names, edges[:-1], edges[1:]):
+        m = (z >= a_) & (z <= b_)
+        if m.sum() < 2:
+            continue
+        av = lambda arr: 100 * float(np.mean(np.asarray(arr)[m]))
+        rows += (f'<tr><td>{nm}<span class=cap> {a_:.1f}–{b_:.1f} m</span></td><td>{av(hem):.0f}</td><td>{av(mag):.0f}</td><td>{av(wus):.0f}</td>'
+                 f'<td>{av(fe):.0f}</td><td>{av(x):.1f}</td><td>{av(y):.1f}</td><td>{av(w):.1f}</td><td>{av(1 - x - y - w - v):.1f}</td></tr>')
+    tbl = (f'<table class=zc><tr><th></th><th>Fe₂O₃</th><th>Fe₃O₄</th><th>FeO</th><th>Fe</th><th>CO</th><th>CO₂</th><th>H₂</th><th>N₂</th></tr>'
+           f'<tr class=u><td>{T("Zone average")}</td><td colspan=4>{T("% of the iron")}</td><td colspan=4>{T("% of the gas")}</td></tr>{rows}</table>')
+    css = ('<style>.zc{border-collapse:collapse;margin-top:14px;font-size:13.5px;font-variant-numeric:tabular-nums}.zc td,.zc th{padding:6px 12px;'
+           'border-bottom:1px solid #4a3f39;text-align:right}.zc th{color:#a8998c;font-weight:500}.zc td:first-child,.zc th:first-child{text-align:left}'
+           '.zc .u td{color:#a8998c;font-size:12px;text-align:center}</style>')
+    return css + svg + tbl
+
+
+def tuyere_marks(P, g, H):
+    """Tuyere nozzles at the lower end of the model (blast in), on both sides of the furnace picture."""
+    y = P.y(H) - 14; s = ""
+    for side in (-1, 1):
+        xw = P.xr(H, 0.0) if side > 0 else P.xl(H, 0.0)
+        x0 = xw if side > 0 else xw - 46
+        s += U.at(x0, y - 4, f'<div style="width:46px;height:12px;background:linear-gradient({"90deg" if side > 0 else "270deg"},#ffc75a,#c0602f);'
+                             f'border-radius:{"0 6px 6px 0" if side > 0 else "6px 0 0 6px"}"></div>')
+        s += U.at(x0 + (24 if side > 0 else -40), y - 26, f'<div class=cap style="color:#ffc75a;font-size:12px">{"←" if side > 0 else "→"} {T("blast")}</div>', 90)
+    s += U.at(P.xr(H, 0.0) + 4, y + 12, f'<div class=cap style="font-size:12px;color:#ffc75a">{T("tuyeres")}</div>', 80)
+    return s
 
 
 # ================================================================================================ cached pictures
@@ -430,6 +515,65 @@ def burden_panel(sfx):
     return mix, level3, level2
 
 
+GEO_A = (6.7, 10.0, 9.0, 18.70, 21.20, 24.70, 25.25)     # Muchi (1967): furnace A, D0 Db D1 Ls Lsb Lbe H
+
+
+def geo_volume(geo):
+    g = K.Geometry1D(*geo); z = np.linspace(0, g.H, 200)
+    return float(K.trapz(g.area(z), z))
+
+
+def geo_svg(geo, ref=GEO_A, W=300, Hpx=350):
+    """Outline of the furnace being set (solid) over furnace A (dashed), with its sizes."""
+    D0, Db, D1, Ls, Lsb, Lbe, H = geo
+    sc = min((Hpx - 50) / max(H, ref[6]), (W - 90) / max(Db, ref[1]))
+    cx = 22 + max(Db, ref[1]) * sc / 2
+
+    def path(g):
+        d0, db, d1, ls, lsb, lbe, h = g
+        pts = [(d0, 0), (db, ls), (db, lsb), (d1, lbe), (d1, h)]
+        right = " ".join(f"L{cx + d * sc / 2:.1f},{20 + z * sc:.1f}" for d, z in pts)
+        left = " ".join(f"L{cx - d * sc / 2:.1f},{20 + z * sc:.1f}" for d, z in reversed(pts))
+        return f"M{cx - d0 * sc / 2:.1f},20 " + right + " " + left + " Z"
+    xr = cx + max(Db, ref[1]) * sc / 2 + 8
+    lab = lambda z, t: f'<text x="{xr:.0f}" y="{20 + z * sc + 4:.0f}" font-size="11" fill="#cbbcb2">{t}</text>'
+    return (f'<svg width="{W}" height="{Hpx}" viewBox="0 0 {W} {Hpx}" xmlns="http://www.w3.org/2000/svg" font-family="Fira Sans">'
+            f'<path d="{path(ref)}" fill="none" stroke="#8a7c74" stroke-width="1.3" stroke-dasharray="5 4"/>'
+            f'<path d="{path(geo)}" fill="rgba(240,138,44,.16)" stroke="#f08a2c" stroke-width="2.2"/>'
+            + lab(0, f"{T('throat')} {D0:.1f} m") + lab((Ls + Lsb) / 2, f"{T('belly')} {Db:.1f} m") + lab(H, f"{T('tuyeres')} {D1:.1f} m")
+            + f'<text x="{cx:.0f}" y="{Hpx - 2}" font-size="11" fill="#cbbcb2" text-anchor="middle">{H:.1f} m, {T("stock line to tuyeres")}</text></svg>')
+
+
+def geometry_panel(sfx):
+    """Furnace size inputs (My furnace): diameters and heights. Returns (geo, blast factor)."""
+    show('<div class=cap style="margin-top:10px;font-weight:600">' + T("Furnace size") + '</div>')
+    D0 = st.slider(T("Throat diameter at the stock line (m)"), 5.0, 9.0, GEO_A[0], 0.1, key="gD0" + sfx)
+    Db = st.slider(T("Belly diameter (m)"), 7.5, 13.0, GEO_A[1], 0.1, key="gDb" + sfx)
+    D1 = st.slider(T("Hearth diameter at the tuyeres (m)"), 6.5, 12.0, GEO_A[2], 0.1, key="gD1" + sfx)
+    Ls = st.slider(T("Shaft height (m)"), 14.0, 24.0, GEO_A[3], 0.1, key="gLs" + sfx)
+    Lb = st.slider(T("Belly height (m)"), 1.0, 4.0, round(GEO_A[4] - GEO_A[3], 2), 0.1, key="gLb" + sfx)
+    Lo = st.slider(T("Bosh height (m)"), 2.0, 5.0, round(GEO_A[5] - GEO_A[4], 2), 0.1, key="gLo" + sfx)
+    bad = D0 > Db or D1 > Db
+    if bad:
+        show(U.src(T("<b>Belly set to the largest diameter</b>: the belly must be at least as wide as the throat and the hearth.")))
+        Db = max(Db, D0, D1)
+    tail = GEO_A[6] - GEO_A[5]              # bosh bottom to tuyere level kept as in furnace A
+    geo = (round(D0, 2), round(Db, 2), round(D1, 2), round(Ls, 2), round(Ls + Lb, 2), round(Ls + Lb + Lo, 2),
+           round(Ls + Lb + Lo + tail, 2))
+    scale = st.toggle(T("Blast grows with the hearth area"), value=True, key="gsc" + sfx,
+                      help=T("Blast volume and the whole charge × (hearth diameter / 9.0 m)², same coke per tonne as furnace A. "
+                             "A larger hearth burns more coke, so it takes more blast. Switch off to keep the blast and "
+                             "charge of furnace A."))
+    f = (D1 / GEO_A[2]) ** 2 if scale else 1.0
+    V, VA = geo_volume(geo), geo_volume(GEO_A)
+    geo_key = (None if geo == GEO_A else geo + (round(f, 4),))
+    show(geo_svg(geo))
+    show(U.src(T("Volume stock line to tuyeres {v} m³ (furnace A {a} m³, dashed). Wall heat loss from the belly and "
+                 "hearth diameters, Muchi (1967) Eq. (106). Not validated: the papers cover furnaces A and D only.",
+                 v=f"{V:.0f}", a=f"{VA:.0f}")))
+    return geo_key, f
+
+
 # ================================================================================================ navigation
 if "page" not in st.session_state:
     st.session_state["page"] = "Overview"
@@ -506,9 +650,11 @@ elif page == "1D run":
         furnace = seg(T("Furnace (Muchi 1967)"), ["A", "D", "My"], "A", "f1",
                       fmt=lambda v: T("My furnace") if v == "My" else v)
         mix, level3, level2 = None, False, False
+        geo, fgeo = None, 1.0
         if furnace == "My":
             show(U.src(T("A copy of furnace A with your own ferrous burden. <b>Not validated</b>: the papers only "
                          "cover furnaces A and D.")))
+            geo, fgeo = geometry_panel("1")
             mix, level3, level2 = burden_panel("1")
         stage = seg(T("Kinetics stage"), ["1967", "1970a", "1970b"], "1970b", "s1") if furnace != "My" else "1970b"
         base = S.configure("A" if furnace == "My" else furnace, stage)
@@ -529,8 +675,11 @@ elif page == "1D run":
         flame = st.toggle(T("Tuyere gas from the flame temperature (Muchi Eq. 92)"), value=True,
                           help=T("Needed so that blast temperature, oxygen and steam act through the raceway."))
         mode = (seg(T("Mode"), ["Plant", "Productivity"], "Plant", "m1", fmt=T) if stage == "1970b" else "Plant")
-        key = (furnace, stage, Tb, Fb, o2, hum, flame, "productivity" if mode == "Productivity" else "plant",
-               tuple(sorted(mix.items())) if mix else None, level3, level2)
+        Fb_run = round(Fb * fgeo, 1)
+        if abs(fgeo - 1.0) > 1e-9:
+            show(U.src(T("Blast used with this hearth: {v} Nm³/min.", v=f"{Fb_run:.0f}")))
+        key = (furnace, stage, Tb, Fb_run, o2, hum, flame, "productivity" if mode == "Productivity" else "plant",
+               tuple(sorted(mix.items())) if mix else None, level3, level2) + ((geo,) if geo else ())
         go_btn = st.button(T("Run 1D model"), type="primary")
         show('<div class=cap>' + T("Plant mode: 10–30 s. Productivity mode (production rate and carbon ratio solved "
                                    "until the ore is 99 % reduced at the tuyeres): 2–5 min.") + '</div>')
@@ -595,12 +744,12 @@ elif page == "1D run":
                        f'{(f"{a:.1f}–{b:.1f} m" if b is not None else T("from {a} m", a=f"{a:.1f}"))} · {ZTXT[k]}</div>'
                        for k, (a, b) in ZN.items())
         inner = (top_row + depth + P.img(pic_column(r1["zg"], r1["Dg"], z, r1["T"] - 273.15))
-                 + band_label_html(P, z, r1["T"] - 273.15)
+                 + band_label_html(P, z, r1["T"] - 273.15) + tuyere_marks(P, g, H)
                  + at(P.l - 40, P.y(g.Z1) + 58, U.bands_key(300, T("Gas temperature bands")))
                  + at(P.l + P.w + 26, P.y(0) - 46, f'<div style="display:flex;gap:22px">{charts}</div>')
                  + (at(P.l + P.w + 26, P.y(g.Z1) + 58, f'<div class=cap style="font-size:13px;line-height:1.45">{zleg}</div>', 540)
                     if zleg else "")
-                 + at(P.l, P.y(g.Z1) + 30, '<div class=cap>' + T("{f}, stage {s}, {c} · colour: gas temperature",
+                 + at(P.l, P.y(g.Z1) + 30, '<div class=cap>' + T("{f}, stage {s}, {c} · colour: gas temperature · the model ends at the tuyeres, the hearth below is not modelled",
                       f=fu_lab, s=k_[1], c=T("converged") if r1["converged"] else T("NOT converged")) + '</div>'))
         if lay == "split":
             summ, rows_ = EX.split_1d(T, r1)
@@ -618,6 +767,19 @@ elif page == "1D run":
         sec(T("The furnace in five zones"),
             T("A guide from the stock line to the tuyeres. The numbers match the zones marked on the charts above."))
         show(EX.guide_cards(T, r1))
+        sec(T("What is inside each zone"),
+            T("The iron of the burden by phase (from the reduction degree f<sub>s</sub>, in the stage order of Muchi 1967, "
+              "Eqs. 14–18) and the gas, from the stock line to the tuyeres. Dashed lines: the zones ①–④ above."))
+        show(zone_composition(r1))
+        show('<div class=cap style="font-size:14px;line-height:1.6;max-width:1100px;margin:12px 0 26px">' + T(
+            "How to read it: the ore enters as hematite and loses its oxygen in steps, hematite → magnetite → wustite → "
+            "iron. Near the top hematite turns into magnetite quickly. In the thermal reserve zone the burden stays mostly "
+            "magnetite and wustite: the temperature is flat and the CO/CO₂ of the gas is close to the wustite equilibrium, so "
+            "the gas cannot reduce much further. Below it the furnace gets hotter, solution loss (C + CO₂ → 2CO) makes the gas "
+            "rich in CO again and wustite turns into iron fast; near the tuyeres CO₂ is almost zero. N₂ from the blast only "
+            "passes through. Each phase holds a fixed oxygen per iron atom (1.5, 1.33, 1, 0), so the shares follow from "
+            "f<sub>s</sub>; coke and limestone are not drawn, and in a real particle several phases sit side by side "
+            "(shell and core), so this is the average.") + '</div>')
         sec(T("One ore particle on its way down"),
             T("The unreacted shrinking-core model behind R1 (Muchi 1967): grey is the reduced shell, rust the core that "
               "still holds its oxygen. Press Play or drag the slider; every number comes from this run."))
@@ -1425,6 +1587,29 @@ elif page == "Balances":
                                 grey if rem >= 0 else amber, hnote)
         if "mass" in rb:
             mi, mo = rb["mass"]["inn"], rb["mass"]["out"]
+            flow = seg(T("Flow"), ["Mass", "Carbon", "Heat"], "Mass", "balflow", fmt=T)
+        if "mass" in rb and flow == "Carbon":
+            ci, co_ = bal["C"]["inn"], bal["C"]["out"]
+            sec(T("Carbon in and out"), T("kg of carbon per tonne of hot metal, from the same run. In plant mode the coke rate is the "
+                                          "plant value, so part of the carbon is not accounted for; productivity mode closes it."))
+            show(U.sankey([(T("Coke"), ci["coke"], "#7a7a7a"), (T("Oil"), ci["oil"], "#a5834a"), (T("Limestone"), ci["limestone"], "#d9d2c5")],
+                          [(T("Top gas CO₂"), co_["top_CO2"], "#7fa8c9"), (T("Top gas CO"), co_["top_CO"], "#c0602f"),
+                           (T("Hot metal"), co_["hot_metal"], "#ffc75a"), (T("Dust"), co_["dust"], "#8a7a6e")],
+                          title_mid=T("Furnace"), unit="kg C", note_gap=T("not accounted")))
+            sec(T("Element by element"), "")
+        elif "mass" in rb and flow == "Heat":
+            hs, hd = h["supply"], h["demand"]
+            sec(T("Heat in and out"), T("MJ per tonne of hot metal, whole furnace, reference 25 °C. What is left leaves below the "
+                                        "tuyeres (hearth, tuyere coolers), which the 1D model does not include."))
+            show(U.sankey([(T("C and H₂ burned to CO, CO₂, H₂O"), hs["gas_formation"], "#f08a24"), (T("Hot blast"), hs["hot_blast"], "#9db4c8"),
+                           (T("Oil"), hs["oil"], "#a5834a")],
+                          [(T("Iron oxide reduction"), hd["iron_oxide_reduction"], "#c0602f"), (T("Hot metal"), hd["hot_metal"], "#ffc75a"),
+                           (T("Top gas"), hd["top_gas"], "#7fa8c9"), (T("Slag"), hd["slag"], "#b39a72"), (T("Limestone"), hd["limestone"], "#d9d2c5"),
+                           (T("Shaft wall"), hd["wall_shaft"], "#4f6378"), (T("Steam split"), hd["steam_dissociation"], "#b9cbd9"),
+                           (T("Silica reduction"), hd["silica_reduction"], "#8a7a6e")],
+                          title_mid=T("Furnace"), unit="MJ", note_gap=T("below the tuyeres, not modelled")))
+            sec(T("Element by element"), "")
+        elif "mass" in rb:
             sec(T("Mass in and out"), T("Per tonne of hot metal; the width of each band is its mass. Charge and slag: Muchi "
                                         "(1967) Tables 3 and 5; coke, blast, oil, top gas and dust: this run."))
             show(U.sankey([(T("Ferrous burden"), mi["ore"], "#c0602f"), (T("Hot blast"), mi["blast"], "#9db4c8"),
