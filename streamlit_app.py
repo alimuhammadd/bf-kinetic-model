@@ -577,6 +577,12 @@ def geometry_panel(sfx):
 # ================================================================================================ navigation
 if "page" not in st.session_state:
     st.session_state["page"] = "Overview"
+# Keep every input when the user moves between pages: Streamlit drops the state of widgets that are not drawn in a
+# run, so the inputs of the page just left would fall back to their defaults. Re-assigning the stored values each
+# run keeps them (Streamlit docs, "Widget behavior: interrupting the widget clean-up process").
+for _k in list(st.session_state.keys()):
+    if isinstance(_k, str) and _k not in ("page", "lang") and not _k.startswith(("$$", "FormSubmitter")):
+        st.session_state[_k] = st.session_state[_k]
 nav, note, lang = st.columns([5, 1.7, 0.75])
 with lang:
     st.segmented_control("Language", ["EN", "中文"], default="EN", key="lang", label_visibility="collapsed")

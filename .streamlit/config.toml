@@ -13,3 +13,6 @@ headless = true
 
 [client]
 toolbarMode = "minimal"
+
+[global]
+disableWidgetStateDuplicationWarning = true
