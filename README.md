@@ -249,3 +249,6 @@ My furnace has a third switch, *Reduction rate per material (level 2)*: R1 becom
   with answers. Plain templates, no language model, works offline, English and 中文.
 * Streamlit Community Cloud does not serve China (apps are hosted in the United States), so in Beijing run the app
   on your own computer; the online link works with a VPN or outside China.
+
+### Added on 27 December 2026 (Equations page)
+- Pick a part of the model on the left: the page shows what it means in plain words, a line to say when presenting, where to show it in the app, and the excerpt of the paper it comes from (Muchi 1967; Yagi & Muchi 1970a, 1970b; excerpts cropped from the papers, with page and equation numbers). The row is highlighted in the table.

@@ -752,3 +752,7 @@ ZH.update({
     'throat': '炉喉',
     'stock line to tuyeres': '料线至风口',
 })
+
+ZH.update({"Pick a part of the model": "选择模型的一部分", "Part": "部分", "In plain words": "通俗地说",
+           "Say this (presenting)": "演讲时这样说", "Show it in the app": "在应用中展示", "2D, AI, balances": "二维、AI、平衡"})
+ZH.update({"In the paper": "论文原文", "Not from the three papers: an extension of this program.": "不属于三篇论文：本程序的扩展。"})

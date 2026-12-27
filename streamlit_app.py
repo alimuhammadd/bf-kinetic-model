@@ -1675,6 +1675,35 @@ else:
             ("Reduction per material (level 2)", "各炉料还原速率（第 2 级）", "R<sub>1</sub> = Σ<sub>i</sub> a<sub>i</sub>(x − x<sub>e</sub>)/[1/k<sub>f</sub> + shell<sub>i</sub>/D<sub>i</sub> + 1/(k<sub>i</sub>(1 + 1/K<sub>1</sub>))]", "R<sub>1</sub> = Σ<sub>i</sub> a<sub>i</sub>(x − x<sub>e</sub>)/[1/k<sub>f</sub> + shell<sub>i</sub>/D<sub>i</sub> + 1/(k<sub>i</sub>(1 + 1/K<sub>1</sub>))]", "Usui et al. 1991 p. 7; Muchi 1967; Heikkilä et al. 2020 Fig. 3 (lump fit)", "kinetic1d.material_kD, particle.curve"),
             ("AI surrogate", "AI 代理模型", "Gaussian-process regression, PCA of the fields", "高斯过程回归，场的主成分分析", "this program", "surrogate.train / Surrogate"),
         ]
+    with L:
+        import eq_notes as EN_
+        grp = seg(T("Pick a part of the model"), [g for g, _ in EN_.GROUPS], EN_.GROUPS[0][0], "eqg", fmt=T)
+        idx = dict(EN_.GROUPS)[grp]
+        sel = st.pills(T("Part"), idx, default=idx[0], key="eqp_" + grp.replace(" ", "_"),
+                       format_func=lambda i: EQ[i][1] if zh else EQ[i][0], label_visibility="collapsed")
+        sel = idx[0] if sel is None else sel
+        nt = EN_.NOTES[sel]; row = EQ[sel]
+    with (R_ if SPLIT else st.container()):
+        cA, cB = st.columns((1, 1.15), gap="large")
+        with cA:
+            show(f'<div class=eqcard><div class=t>{row[1] if zh else row[0]}</div>'
+                 f'<div class=s>{row[4].replace("this program", "本程序") if zh else row[4]} · <code>{row[5]}</code></div>'
+                 f'<div class=h>{T("In plain words")}</div><div class=p>{nt["zh"] if zh else nt["en"]}</div>'
+                 f'<div class=h>{T("Say this (presenting)")}</div><div class="p say">“{nt["say"]}”</div>'
+                 f'<div class=h>{T("Show it in the app")}</div><div class=p>{nt["show"]}</div></div>')
+            show('<style>.eqcard{margin-top:14px;border-left:3px solid var(--glow);padding:4px 0 4px 16px}.eqcard .t{font-size:19px;'
+                 'font-weight:600;color:var(--txt)}.eqcard .s{font-size:12.5px;color:var(--dim);margin:3px 0 10px}.eqcard code{color:var(--hot);'
+                 'background:transparent}.eqcard .h{font-size:12px;color:var(--glow);margin-top:12px;font-weight:600;letter-spacing:.3px}'
+                 '.eqcard .p{font-size:14.5px;line-height:1.55;color:var(--txt);margin-top:3px}.eqcard .say{font-style:italic;color:var(--hot)}'
+                 f'.ctab tbody tr:nth-child({sel + 1}){{background:rgba(240,138,36,.18);outline:2px solid rgba(240,138,36,.75)}}</style>')
+        with cB:
+            if sel in EN_.PAPER:
+                fn_, cite_ = EN_.PAPER[sel]
+                show(f'<div class=eqcard style="border:0;padding-left:0"><div class=h>{T("In the paper")}</div></div>')
+                st.image(os.path.join(HERE, "bfkin", "data", "eqcrops", fn_), width="stretch")
+                show(f'<div class=cap style="margin:-6px 0 14px">{cite_}</div>')
+            else:
+                show(f'<div class=cap style="margin-top:10px">{T("Not from the three papers: an extension of this program.")}</div>')
         show(U.table([T("Part of the model"), T("Equation"), T("Source"), T("Python function")],
                      [((b if zh else a), (d_ if zh else c), (src.replace("this program", "本程序") if zh else src),
                        f"<code style='color:{C['hot']};background:transparent'>{fn}</code>") for a, b, c, d_, src, fn in EQ]))
