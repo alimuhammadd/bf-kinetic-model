@@ -76,7 +76,7 @@ QA = [
  ("What is the cohesive zone?", "Where the ore softens and melts; below it only coke stays solid. Oxygen enrichment moves it up."),
  ("Why steady state? Why no hearth?", "The three papers are steady and stop at the tuyeres; I kept their scope. The hearth and transients are the next step."),
  ("Why f_s = 0.99, not 1?", "The 1970b paper uses f_s = 1. I use 0.99 as my practical criterion for 'fully reduced'; it is written on the Equations page."),
- ("How do you solve it?", "Integrate the ODEs from the stock line down, compare the tuyere conditions with the raceway, correct the top, repeat (shooting method), as in Muchi."),
+ ("How do you solve it?", "Same equations as Muchi, different numerical method. Muchi guessed the top gas and integrated down with Runge-Kutta-Gill. That is unstable for a counter-current furnace, so I solve the two-point problem: solids enter at the top, gas at the tuyeres, and I march a pseudo-transient with a stiff BDF solver until nothing changes. So the top gas is a result, not an input."),
  ("What did the AI do?", "Helped write the code. The equations, constants and data come from the papers; every result is computed by the model."),
 ]
 
