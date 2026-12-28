@@ -8,13 +8,20 @@ STEPS = {
    ["Good morning, Professor Li.",
     "For this assignment I rebuilt the blast furnace model of Muchi, 1967, and the two papers of Yagi and Muchi, 1970, as one web application.",
     "It has three layers: a one-dimensional kinetic model, a two-dimensional ring model, and an AI surrogate trained on the 2D model.",
-    "Everything you will see is computed by the model. The paper values are used only for comparison."])],
+    "Everything you will see is computed by the model. The paper values are used only for comparison."]),
+  ("+ Extra (10 min) · the furnace in 1 minute", "Point at the 3D furnace on Overview.",
+   ["A blast furnace is a counter-current reactor. Ore, coke and limestone are charged at the top and move down; hot blast enters at the tuyeres and the gas moves up.",
+    "On the way up, CO from the burning coke takes the oxygen out of the iron ore: hematite, then magnetite, then wustite, then iron.",
+    "The papers I studied model exactly this exchange of heat and mass between the rising gas and the falling solids."])],
  "Equations": [
   ("Paper 1 · Muchi 1967", "Muchi 1967 is already selected (don't click it). Then click: Water-gas, limestone… → Indirect reduction by CO, R1 → Raceway.",
    ["The assignment asks us to understand three papers, so let me first show what each one contributes.",
     "Muchi, 1967, is the foundation. The furnace is one-dimensional and steady: for every thin slice, mass and heat in, minus out, plus reaction, equals zero.",
     "Six reactions are included. Reduction by CO uses the unreacted shrinking core model, with three resistances in series: the gas film, diffusion through the product layer, and the chemical reaction.",
     "Gas enters at the bottom and solids at the top, so he guesses the top conditions, integrates downward, and corrects until the tuyere level matches."]),
+  ("+ Extra (10 min) · read one row", "On R1, point at the paper excerpt on the right, then at the Python function column.",
+   ["Each row of this table is one part of the model: what it is, the equation, which paper it comes from, and the Python function that computes it.",
+    "For example, this is Muchi's rate of reduction by CO in the paper, and this is the function in my code that computes it. Every row is like that."]),
   ("Paper 2 · Yagi & Muchi 1970a", "Click Yagi & Muchi 1970a → Silica reduction → Solid heat capacity → Heat-transfer coefficient.",
    ["Yagi and Muchi, 1970a, improve this model in three ways.",
     "The water-gas shift becomes a rate instead of an equilibrium. Silica reduction is added, so silicon in the hot metal can be predicted. And the specific heat of the solids depends on temperature.",
@@ -48,15 +55,19 @@ STEPS = {
  "Balances": [("Can 4 · balances", "Flow: Mass → Carbon → Heat.",
    ["Every run is checked by its balances: mass in and out, then carbon, then heat.",
     "Oxygen and iron close within 0.1 percent, and in productivity mode carbon closes too. About two thirds of the heat goes to reducing the iron oxide."])],
+ "Gas flow": [("+ Extra (10 min) · gas flow", "Open Gas flow.",
+   ["In 2D the burden is charged in ore and coke layers. Coke layers are more open, so the gas prefers them.",
+    "The gas flow through the layers is solved with an Ergun-type resistance, which is why more gas goes where the layers are more open, here near the wall."])],
  "2D furnace": [("2D", "Just show the rings.",
    ["Finally, the 2D model splits the furnace into six rings. The gas prefers the wall: top gas 330 degrees at the centre and 240 at the wall."])],
  "AI surrogate": [("AI + conclusion", "Just show the page.",
    ["An AI surrogate trained on 49 2D runs gives these answers in milliseconds.",
+    "(10 min: move one slider live and read the new top gas from the screen; it changes immediately, without running the 2D model.)",
     "To conclude: the three papers are rebuilt and checked, and the model can show the inside of the furnace, test operation and furnace size, and check its own balances. Its limits are steady state and no hearth.",
     "I used an AI assistant for the programming; the equations and data come from the papers. Thank you, I am happy to take questions."])],
 }
-ORDER = [("Overview", 0), ("Equations", 0), ("Equations", 1), ("Equations", 2), ("1D run", 0), ("1D run", 1), ("1D run", 2),
-         ("Validation", 0), ("1D run", 3), ("Balances", 0), ("Validation", 1), ("2D furnace", 0), ("AI surrogate", 0)]
+ORDER = [("Overview", 0), ("Overview", 1), ("Equations", 0), ("Equations", 1), ("Equations", 2), ("Equations", 3), ("1D run", 0), ("1D run", 1), ("1D run", 2),
+         ("Validation", 0), ("1D run", 3), ("Balances", 0), ("Validation", 1), ("Gas flow", 0), ("2D furnace", 0), ("AI surrogate", 0)]
 
 QA = [
  ("Why is your result different from the paper?", "The trends agree; the size differs. For Table 2 I get 137 vs 158.6 t/h. I tested six possible causes on the Validation page and the clue points to heat exchange. I show the gap instead of tuning it away."),
