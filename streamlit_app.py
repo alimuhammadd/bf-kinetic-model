@@ -1706,7 +1706,7 @@ else:
         with cB:
             if sel in EN_.PAPER:
                 fn_, cite_ = EN_.PAPER[sel]
-                show(f'<div class=eqcard style="border:0;padding-left:0"><div class=h>{T("In the paper")}</div></div>')
+                show(f'<div class=eqcard style="border:0;padding-left:0"><div class=h>{T("In the paper")} · {T("key part highlighted")}</div></div>')
                 st.image(os.path.join(HERE, "bfkin", "data", "eqcrops", fn_), width="stretch")
                 show(f'<div class=cap style="margin:-6px 0 14px">{cite_}</div>')
             else:
