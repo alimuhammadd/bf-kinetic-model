@@ -593,6 +593,13 @@ if st.session_state.get("lang") == "中文":
     st.html("<style>.big{line-height:1.08!important;letter-spacing:0!important}</style>")
 with note:
     show(f'<div class="navnote">{T("BF kinetic model · Ferrous Metallurgy (I), USTB")}</div>')
+# Presenter notes, hidden unless the address ends with ?notes=1 (panel) or ?notes=phone (whole sheet)
+_notes = st.query_params.get("notes")
+if _notes:
+    import cheat as CH_
+    if _notes == "phone":
+        st.html(CH_.phone()); st.stop()
+    st.html(CH_.overlay(page))
 
 # ================================================================================================ Overview
 if page == "Overview":
